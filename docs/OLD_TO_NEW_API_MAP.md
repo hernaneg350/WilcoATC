@@ -117,18 +117,6 @@ and what you will do next when you have it.
 Bubble around **`FlightSession`** (the flight's plan and state) and **`ControllerBrain`**.
 Goal: replace the brain outright, keep what is pure, and rewire every dependent.
 
-> **Assumptions, read first**
-> - "flightplanner" is read as `FlightSession` (`atc/session.py`, 628 lines): it holds the plan
->   (departure, destination, cruise, SID, runways, IFR/VFR) and all per-flight state. The filed
->   route (`atc/route.py`, `Route`) hangs off the brain as `brain.route`. If you meant something else, say so.
-> - Counts come from regex and AST scans (`session.X`, `brain.X`), so they are **approximate**:
->   aliases like `s.` or `sess.` are not counted. The method grouping is by name and a skim of
->   the code, not a line-by-line review. Treat it as a first cut.
-> - Nothing here has been run. There are no tests in the repo to run.
-> - Line refs are to the v2.0.0 checkout (`b793f13`).
-
----
-
 ## 1. The bubble
 
 ```
@@ -1155,20 +1143,6 @@ risk or effort, waits until after the cutover. That is because the replay golden
 something failed but not where, and tracing a failure through a half-migrated brain is the costly
 part.
 
-**Settled with you:**
-- *Cutover granularity.* Everything that can be moved independently is moved incrementally, each
-  step checked by the replay goldens (Phase 4, and any sub-machine whose state can be separated
-  cleanly). The brain itself, meaning router plus the sub-machines that share the session, is
-  replaced all at once (Phase 6), after Phase 5 has built and tested the parts. Replay can in
-  principle test a half-replaced brain too, but it would need two-way state syncing between the
-  old session and the new machines for the whole period, which costs more than it saves.
-- *Delete first.* Phase 0. The shims, façade and old brain still go last, because they do not
-  exist or are in use until then.
-- *"Too large"* (7.3): 400 changed lines or 10 files.
-
-**Also settled:** `ArrivalWatch` is handled by DECOUPLE (4.6), not an island. Nothing is open in
-this section.
-
 ---
 
 ## 7. Tests
@@ -1229,13 +1203,3 @@ behaviour**, not a sample of it.
 
 ---
 
-## 8. Risks and open questions
-
-- **`respond()` ordering is the real spec.** The early-return chain encodes bug fixes. The router's
-  priority list has to be decided on purpose.
-- **Circular ownership**: brain ↔ `ArrivalWatch`; brain → `traffic`. Traffic is handled by a BRIDGE (4.7), the cycle by DECOUPLE (4.6). DECOUPLE edits legacy code, so it needs the arrival replay scenarios first (6.3, Phase 1).
-- **DECOUPLE and the freeze rule:** the freeze rule below is about files we FORK. `ArrivalWatch` is not forked, it is edited, so it is the one deliberate exception.
-- **A freeze rule is assumed**: no edits to the bubble during the migration, otherwise FORK copies diverge from their originals.
-- **`traffic.py` writes `.phase` 27 times** for AI flights. It stays outside the bubble behind the bridge for now.
-  Whether the `Phase` table should serve the AI flights too is a later decision.
-- **Threads**: the situation loop and the PTT path are separate. One event queue serialises them.
