@@ -765,7 +765,8 @@ them into events, and it runs the core's effects against legacy. The legacy code
                         data, weather, ATIS                    WeatherUpdated  AtisUpdated
  Audio bridge           TTS playback                           runs Say → emits SayCompleted(id)
  Effect interpreter     engine.py:3000-3050 (the tail of       runs Remember, Handoff, Ground,
-                        handle_text)                           CrewConfirm, Log; congestion hold
+                        handle_text)                           CrewConfirm, Log; Say waits for
+                                                               a free air (physical only)
  Init                   engine.py:306-410 attribute wiring     Init  TrafficEnabled/Disabled
 ```
 
@@ -927,7 +928,7 @@ initial `profile`. See PARALLEL (4.9) for how the config bag moves.
  H1  Brain ↔ ArrivalWatch cycle       controller.py:4785-4846, arrival.py   ████████░░  hard
  H2  Pull of live traffic data        controller.py:2110, 2501, 2546, 2956  ██████░░░░  medium
  H3  Shared session, many writers     ~150 writes outside the controller    ██████░░░░  medium
- H4  Engine decides around the reply  engine.py:2996-3030                   █████░░░░░  medium
+ H4  An open exchange delays answer   engine.py:2975-3030, :4317, :4357     █████░░░░░  medium
  H5  Effect completion feeds back     session.py (readback clock)           ████░░░░░░  medium
  H6  Async data that may be absent    controller.py:2095-2149               ███░░░░░░░  lower
  H7  Wall-clock inside decisions      controller.py:2546, 2782, 4807        ███░░░░░░░  lower
@@ -969,14 +970,37 @@ controller itself has about 184. Some "queries" write brain-owned state too, for
 *Fix:* every write becomes an event handled by the slice's single owner (REWRITE, 4.5). The engine's
 phase inference becomes `SimTick` into the phase table (REWRITE, 4.5). Mechanical, but it touches the most files.
 
-**H4. The engine decides around the reply.**
-After `respond()`, the engine may hold the reply and say "standby" if the frequency is busy
-(`_held_reply`, congestion logic). One detail matters: `session.remember(reply.instruction)`
-runs **before** the congestion check, so the session can record an instruction that was never
-said aloud.
-*Fix:* decide where congestion lives. I'd put it in the core (a `FrequencyBusy` fact in state,
-and an explicit `Standby` effect), because it changes what the pilot hears and what is
-remembered. Either way, the "remembered but unspoken" behaviour has to be chosen on purpose.
+**H4. An open exchange delays the answer (today: the engine decides around the reply).**
+When the controller is mid-exchange with another aircraft and still waiting for its readback, a
+new request is not answered at once. Today the order is: `brain.respond()` runs in full at call
+time and changes the session (for a takeoff: `cleared_takeoff`, `phase = TAKEOFF`,
+`controller.py:2781-2783`); `session.remember(reply.instruction)` runs; and only then does the
+engine check `_congested()` (`engine.py:2975-3030`), keep the reply in a single-slot
+`_held_reply`, and say "stand by". `_say_held_reply` (`:4357`) speaks the stale reply later. So the
+session can claim a clearance nobody has heard, a second call is answered "already cleared" and
+overwrites the held reply, and the answer is spoken on state that is seconds old.
+The name "frequency busy" is wrong. This is a fact about the ATC conversation (an exchange is open
+and awaiting a readback), next to runway and airspace congestion. It belongs in the core.
+*Fix (decided):* **the engine only does I/O and keeps no holding logic about the conversation.**
+- The bridge reads the injector's exchange state (read-only, 4.7) and emits
+  `ExchangeOpened(id, with, awaiting)` and `ExchangeClosed(id)`.
+- The core owns open exchanges, the "stand by", the deferred call, and the rule that the first call
+  of a flight the controller has not worked yet may go unanswered (`_first_call_missed`).
+- A request that arrives during an open exchange gets `Say(standby)` and is stored as deferred. The
+  core does **not** run the handler, so it sets no `cleared_takeoff` or `phase` and records no
+  instruction. On `ExchangeClosed` it evaluates the deferred call with the state of that moment.
+- A readback is never deferred: it is part of the exchange and updates state at once. Emergency,
+  urgency and minimum-fuel calls are never deferred (as today).
+- The engine's remaining job is physical: a `Say` waits until the air is free (`quiet_enough()`,
+  `player.busy`, the 0.6 s gap) and is then spoken. `SayCompleted` comes back as in H5.
+- Gone from the engine: `_held_reply`, `_congested()`, `_first_call_missed()`, the `remember()` call
+  and the composing of "stand by".
+*Behaviour change, on purpose:* in a congested exchange the answer is decided at release time, not
+at call time. A replay scenario with one congested exchange is needed to see it (Phase 1.2).
+*Left to the sub-machine, not to this document:* how several deferred calls from one pilot
+combine, and how this meets runway and airspace congestion. The `self.human` check (a person
+working the frequency) is not an ATC-conversation fact and stays in the engine; that is my
+assumption, not a decision.
 
 **H5. Effect completion feeds back.**
 The readback clock starts when the transmission has **finished playing** (per the `session.py`
@@ -1020,7 +1044,8 @@ The sim's `AircraftState` is passed through nearly every method (257 mentions).
  H2  Pull of live traffic data           BRIDGE (4.7) + TrafficView (REWRITE, 4.5)
  H3  Session written by many files       REWRITE slices own fields; engine tail → BRIDGE;
                                          watches → DECOUPLE, then REWRITE
- H4  Engine decides around the reply     BRIDGE (effect interpreter) + decision in REWRITE
+ H4  An open exchange delays answer      REWRITE (the core owns it) + BRIDGE (exchange events,
+                                         Say waits for a free air)
  H5  Effect completion feeds back        BRIDGE (audio bridge emits SayCompleted)
  H6  Async data that may be absent       BRIDGE (LayoutLoaded etc.) + explicit unknown state
  H7  Wall-clock inside decisions         PARALLEL (4.9): core takes `t`; old calls remain
