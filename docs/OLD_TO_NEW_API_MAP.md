@@ -96,6 +96,11 @@ Do not stop in any other case.
   to `main`, `replay-harness` or `plan/brain-migration`. Commit with no attribution trailers.
 - Do not change the harness inside a commit that does anything else. A harness change gets its own
   commit and its own entry in `docs/MIGRATION_LOG.md`.
+- *A suggestion for running the tests, not a rule:* from the repo root,
+  `python -m unittest discover -s tests -t .` (72 tests when everything is installed). The engine
+  tests need numpy, PyYAML, ruamel.yaml, requests, rich and scipy; without them 29 of the 72 are
+  skipped, not failed. A virtualenv on Python 3.13 with those installed worked when the harness was
+  built, and pip reached PyPI in that setup.
 - Keep `docs/MIGRATION_LOG.md`: after every step, one entry (what, which commit, replay result,
   decisions you took on your own). Read it first if you lose context; it is how you resume.
 - Section 4 holds every decision: which strategy for which piece, and why it is safe. Do not choose
