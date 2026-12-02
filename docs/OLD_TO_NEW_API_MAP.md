@@ -44,7 +44,7 @@ Rules about the order:
  Phase 1.2   Scenario agent         Read every change this document plans. Find the weak
                                     points. Write (a) general-case scenarios, a normal e2e
                                     suite, and (b) scenarios that exercise the weak spots
-                                    (shared-session writes, readback timing, congestion hold,
+                                    (shared-session writes, readback timing, an open exchange (a call made while the controller waits for another aircraft's readback),
                                     traffic ahead, arrival vectors/hold/approach/circuit).
  Phase 1.4   Scenario verifier      After the user records: check each recording matches its
                                     scenario and what we want. Only then do they become goldens.
@@ -1108,7 +1108,7 @@ refer to section 4, and the tests to section 7.
        (format and gaps: docs/REPLAY_FORMAT.md). Built and tested on synthetic data only.
   1.2  A scenario agent reads every change this document plans, finds the weak points, and
        writes (a) general-case scenarios, a normal e2e suite, and (b) scenarios that exercise
-       the weak spots (shared-session writes, readback timing, congestion hold, ArrivalWatch...).
+       the weak spots (shared-session writes, readback timing, an open exchange (a call made while the controller waits for another aircraft's readback), ArrivalWatch...).
   1.3  You record a session per scenario on Windows with real SimConnect (on v2.0.0, see 0.2).
   1.4  The agent checks each recording matches its scenario and what we want. Approved
        recordings become the regression goldens (7.1, replay layer).
