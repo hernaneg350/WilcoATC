@@ -73,6 +73,14 @@ Phase 3. Each goes into the register; no loss is silent.
 2. **You are about to contradict this document.** If a step in the doc seems wrong, impossible or
    to conflict with the code you found, stop and say which section, what you found, and what you
    propose. Do not work around it.
+   *Exception, with a high bar:* if the document is **very clearly wrong**, you may deviate without
+   stopping. Clearly wrong means the code or a test you ran shows it: a fact that is false (a
+   member, line or count that is not there), or a step that cannot work as written. It does not
+   mean a choice you would have made differently, a doubt, or a decision the user took on purpose
+   (strategies, order, package names, the rules in this brief). When in doubt it is not clearly
+   wrong, so stop. If you do deviate: change as little as possible, and log it in
+   `docs/MIGRATION_LOG.md` with the section, the evidence (file and line, or the command output)
+   and what you did instead.
 3. **A decision at the level of this document is missing.** That means a whole component (a class,
    a module, a subsystem) that has no strategy in section 4 or no place in the order in 6.3. Stop
    and ask. A single method or helper is not that.
