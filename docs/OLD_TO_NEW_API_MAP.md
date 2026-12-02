@@ -511,7 +511,7 @@ The old method bodies are read as reference. **No code is copied.**
 - *One sub-machine at a time* is how it is built and tested. The brain is cut over once, not per machine (6.3, Phase 6); independent pieces are moved incrementally before that.
 - *Shadow run:* the bridge feeds the same recorded events to the old brain and the new core and
   logs the differences. This is information, not a gate. It catches the obviously wrong.
-- Why not copy: these methods mutate the 114-field session in about 176 places inside an
+- Why not copy: these methods mutate the 114-field session in about 184 places inside an
   order-dependent early-return chain. Copying would carry that entanglement into the new design,
   and the shape (command to reducer) is different anyway.
 - **Drift risk is mitigated by the replay tests (7.1).** This is where the harness pays for itself.
@@ -892,7 +892,7 @@ considered.
   (ground, taxi, ...)
  Policy queries       copy / rewrite / leave    FORK      keeps accumulated fixes; testable
   (approach, runway)                                      differentially against the original
- Command handlers     copy / rewrite            REWRITE   copying carries 176 shared-state
+ Command handlers     copy / rewrite            REWRITE   copying carries 184 shared-state
                                                           mutations and the early-return order
  Traffic injector     rewrite / bridge          BRIDGE    6.2k lines, 27 phase writes; you said
                                                           it is not the time
@@ -936,9 +936,9 @@ initial `profile`. See PARALLEL (4.9) for how the config bag moves.
 ```
  #   HOTSPOT                          EVIDENCE                              DIFFICULTY
  ──  ───────────────────────────────  ────────────────────────────────────  ──────────
- H1  Brain ↔ ArrivalWatch cycle       controller.py:4783-4806               ████████░░  hard
+ H1  Brain ↔ ArrivalWatch cycle       controller.py:4785-4846, arrival.py   ████████░░  hard
  H2  Pull of live traffic data        controller.py:2110, 2501, 2546, 2956  ██████░░░░  medium
- H3  Shared session, many writers     ~190 writes outside the controller    ██████░░░░  medium
+ H3  Shared session, many writers     ~150 writes outside the controller    ██████░░░░  medium
  H4  Engine decides around the reply  engine.py:2996-3030                   █████░░░░░  medium
  H5  Effect completion feeds back     session.py (readback clock)           ████░░░░░░  medium
  H6  Async data that may be absent    controller.py:2095-2149               ███░░░░░░░  lower
@@ -953,24 +953,30 @@ initial `profile`. See PARALLEL (4.9) for how the config bag moves.
 ### 5.3 What each one is, and how it resolves
 
 **H1. Brain ↔ ArrivalWatch cycle (hardest).**
-`self.arrivals` is used 9 times. When a pilot asks for a hold or a descent, the brain calls
-`arrivals._give_hold`, `arrivals._arrivals_queued` and `arrivals._traffic_ahead` (private
-methods) to get "what it would have said unprompted". The watch in turn calls 38 members of the
-brain. So the request path and the unprompted path share logic by calling each other.
-*Fix:* pull the shared decision out of `ArrivalWatch` into pure functions in the Approach/Circuit
-sub-machine. Both the `PilotCall` path and the `SimTick` path call them. This is a real
-extraction from the 1,774-line `arrival.py`, not a rewiring.
+The arrow runs both ways. The brain's request handlers (speed, hold and descent requests) call five
+private methods of the watch to get "what it would have said unprompted": `_traffic_ahead`
+(`controller.py:4785`), `_give_hold` and `_arrivals_queued` (`:4804-4806`), `_descent_point`
+(`:4834`), `_first_descent` (`:4846`). The watch in turn uses 38 brain members (29 methods, 9
+attributes), writes 46 session sites and calls four brain commands that also write the phase. The
+engine calls the watch directly (`engine.py:4800, 4805`). So the request path and the unprompted
+path share logic by calling each other, and both mutate the session.
+*Fix:* DECOUPLE (4.6), in place and before the new brain: the watch receives its inputs, returns a
+decision, and the brain applies it. Edge by edge it is in 4.6. After that the watch has no
+reference to the brain, and it can be ported into the Approach machine in Phase 5.
 
 **H2. Pull of live traffic data.**
 The brain reaches into `TrafficInjector`: `ground_occupancy(layout)`, `traffic_ahead`,
 `runway_is_busy(time.monotonic())`, and it iterates `traffic.flights` directly (the injector's
 live objects) to build the traffic picture.
-*Fix:* the injector (outside the bubble) **publishes** `TrafficMoved` snapshots. The TrafficView (4.5)
-holds the latest copy and the sub-machines query that. The injector never gets asked.
+*Fix:* the injector (outside the bubble, not edited) is **read once per cycle by the bridge** (4.7),
+which emits `TrafficMoved` snapshots. The TrafficView (4.5) holds the latest copy and the
+sub-machines query that. The core never asks the injector.
 
 **H3. Shared session with many writers.**
-Outside the controller, other files write session fields: engine 64, arrival 44, afis 15,
-watch 12, routing 11, departure 4. The engine infers the user's phase from sim state and writes it
+Outside the controller, other files write session fields (counted by name, so aliases are
+missed): engine 63, arrival 48, watch 13, afis 12, routing 11, departure 4, about 150 in all. The
+controller itself has about 184. Some "queries" write brain-owned state too, for example
+`arrival_runway` writes `runway_in_use` and `runway_changes` (4.6, B3). The engine infers the user's phase from sim state and writes it
 (`engine.py:4965-5110`).
 *Fix:* every write becomes an event handled by the slice's single owner (REWRITE, 4.5). The engine's
 phase inference becomes `SimTick` into the phase table (REWRITE, 4.5). Mechanical, but it touches the most files.
@@ -998,8 +1004,8 @@ invented taxi route. `approach_data` is "filled in as the answers arrive".
 `unknown | loaded | unavailable`. The invented-route fallback stays as a deterministic function.
 
 **H7. Wall-clock inside decisions.**
-`time.monotonic()` at `controller.py:2546` and `:2782`, `time.time()` at `:4807`, and
-`Instruction.issued_at` defaults to the clock. The engine also stamps `handoff_offered_at`.
+`time.monotonic()` at `controller.py:2546` and `:2782`, `time.time()` at `:4807`, five clock reads
+in `arrival.py`, and `Instruction.issued_at` defaults to the clock. The engine also stamps `handoff_offered_at`.
 *Fix:* every event carries `t`. The core never reads a clock. Mechanical.
 
 **H8. Exceptions as control flow.**
