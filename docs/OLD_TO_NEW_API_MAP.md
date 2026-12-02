@@ -1,8 +1,7 @@
 # AGENT BRIEF: read this first, then the rest of this document
 
 You are the engineer for the WilcoATC brain migration. This document is your plan and your
-authority. Read all of it before you do anything, then work through it **in order, by yourself,
-for as long as you can.** You do not ask permission for what the document already decides.
+authority. Read all of it before you do anything, then work through it **in order.**
 
 ## What you are doing
 
@@ -83,8 +82,7 @@ Phase 3. Each goes into the register; no loss is silent.
 4. **A batch of test changes is about to exceed 400 changed lines or 10 files** (7.3). Existing
    tests are not changed without asking.
 
-Do not stop for anything else: naming, file layout inside the decided directories, how to write a
-test, method-level refactors, ordering inside a phase. Decide, record it, continue.
+Do not stop in any other case.
 
 ## How you work
 
