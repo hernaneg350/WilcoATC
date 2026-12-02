@@ -77,8 +77,7 @@ Phase 3. Each goes into the register; no loss is silent.
    propose. Do not work around it.
 3. **A decision at the level of this document is missing.** That means a whole component (a class,
    a module, a subsystem) that has no strategy in section 4 or no place in the order in 6.3. Stop
-   and ask. A single method or helper is NOT that: pick the strategy with the decision rule in 4.1,
-   note it in the log, and go on.
+   and ask. A single method or helper is not that.
 4. **A batch of test changes is about to exceed 400 changed lines or 10 files** (7.3). Existing
    tests are not changed without asking.
 
@@ -338,7 +337,8 @@ For every strategy:
 > **This section is reference, not a place to decide.** Whoever implements the migration, human
 > or agent, does not choose a strategy themselves. Every decision is already made in this
 > section 4, item by item. If an item has no strategy here, or the strategy does not seem to
-> fit, stop and raise it, don't improvise.
+> fit, stop and raise it, don't improvise. This is about components. A single method or helper
+> is not a decision at this level (see the brief at the top).
 
 
 The question is always "what is the simplest way to get this across without breaking it?",
