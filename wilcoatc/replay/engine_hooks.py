@@ -1,0 +1,1104 @@
+"""Engine-dependent half of the harness: record hooks, fakes, replay driver.
+
+Nothing in wilcoatc imports this. It patches the UNCHANGED engine from
+outside (class-level wrappers, module-attribute swaps) and undoes it.
+
+Three layers, all driven by one :class:`Hooks` instance:
+
+* **observers** (record and replay): every outbound thing the engine does
+  that a user or the simulator could notice. ``Engine.speak`` -> ``tx``,
+  ``Engine.emit`` -> ``ui``, ``RADIO.write`` -> ``radio_log``, source writes
+  -> ``sim_write``, boundary commands -> ``cmd``.
+* **drivers** (record only): what makes the engine act. Ticks, typed or
+  transcribed pilot calls, entry points, worker threads. Each is a *unit*
+  (recorder.py); the replay delivers them back in the recorded order.
+* **answers** (record: capture; replay: serve): state frames, simvar reads,
+  STT results, boundary query results, device status.
+
+Behaviour changes while recording (also in docs/REPLAY_FORMAT.md):
+  1. unit lock (each tick / entry-point call / worker body is atomic);
+  2. ``hash()`` shim in atc.traffic and atc.live;
+  3. unseeded ``random.Random()`` in three atc modules gets a derived seed,
+     and global ``random`` is seeded;
+  4. ``threading`` in ``wilcoatc.engine`` is a proxy whose Thread wraps worker
+     bodies in units;
+  5. proxies on the boundary objects (engine.facilities, ...) and on the
+     player/cabin/microphone/recogniser/provider objects.
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import dataclasses
+import functools
+import hashlib
+import inspect
+import os
+import platform
+import random
+import sys
+import tempfile
+import threading as _real_threading
+import types
+from pathlib import Path
+from typing import Any
+
+from . import boundary as B
+from . import clock as C
+from . import core, seeding
+from .codec import decode, encode
+from .fileformat import Recording, read_file
+from .recorder import Recorder
+
+# ---------------------------------------------------------------------------
+# what is wrapped
+# ---------------------------------------------------------------------------
+
+#: Public Engine methods that something outside the tick/pilot path calls
+#: (the panel, the CLI, tests). Wrapped as drivers when outermost.
+ENTRY_POINTS = ("play_atis", "set_radio", "swap_radio", "set_squawk",
+                "begin_session", "apply_flight_plan", "use_route",
+                "load_route_text", "first_officer_transmits", "tune",
+                "refresh_state")
+
+#: Thread bodies that loop for the life of the process. They are NOT units
+#: (one would hold the unit lock for ever); their ``_one_tick`` calls are.
+LOOPING_TARGETS = frozenset({"Engine._situation_loop"})
+
+#: engine attribute -> (queries, commands). Properties among the queries are
+#: found automatically. Classified from the signatures in integrations/*;
+#: anything not listed is forwarded unrecorded (evidence tier, see docs).
+BOUNDARIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "facilities": (("available", "frequencies", "describe"),
+                   ("open", "close")),
+    "simground": (("layout",), ()),
+    "simapproaches": (("approaches",), ()),
+    "simrunways": (("for_airport", "patterns"), ()),
+    "simtraffic": (("available", "count", "refused", "has", "failed",
+                    "title_of", "level_of", "swapping", "target_level",
+                    "has_detailed", "livery_matches", "livery_of",
+                    "objects_of", "object_id", "read_position",
+                    "height_above_ground", "resting_pitch", "drawing",
+                    "describe"),
+                   ("attach", "detach", "sync")),
+    "simvehicles": (("available", "refused", "count", "has", "discovering",
+                     "listed_gsx", "title_for", "smooth", "rates", "raised",
+                     "describe"),
+                    ("attach", "detach", "sync", "set_prefer_gsx")),
+    "simdoors": (("available", "is_the_pilot", "can_push", "moving",
+                  "open_now", "phase", "plan", "describe"),
+                 ("attach", "detach", "register", "want", "forget", "carry",
+                  "sync", "tick")),
+    "simsystems": (("available", "is_the_pilot", "plan", "describe"),
+                   ("attach", "detach", "sync", "tick")),
+    "servicepoints": (("available", "points", "standing"),
+                      ("attach", "detach", "ask")),
+    "simwatch": (("available", "count", "poll", "describe"),
+                 ("attach", "detach", "request")),
+    "gsx": (("can_ask", "poll", "notice", "asking", "changed", "state"),
+            ("attach", "request", "start_pushback")),
+    "online": (("enabled", "controllers", "error", "age_s", "known",
+                "working", "atis_for", "at", "on_frequency", "refresh"),
+               ("poll",)),
+    "weather_provider": (("metar", "nearest_metar"), ()),
+}
+
+#: Devices whose status the engine reads (props only). ``play`` etc. are not
+#: recorded: ``speak`` already records the text, audio is out of scope.
+DEVICES: dict[str, tuple[str, ...]] = {
+    "player": ("busy",),
+    "cabin": ("busy", "ducked"),
+    "microphone": ("recording", "recording_for"),
+}
+
+#: Instance attributes that hold an alias of an engine boundary object made in
+#: ``Engine.__init__`` (engine.py:349 is the only one found). Re-pointed after
+#: wrapping so calls through the alias are recorded/served too.
+ALIASES = (("brain", "ground", "gsx"), ("crew", "cabin", "cabin"))
+
+RANDOM_MODULES = ("wilcoatc.atc.centre_traffic", "wilcoatc.atc.traffic",
+                  "wilcoatc.atc.handling")
+
+
+def _members(obj, queries, commands):
+    cls = type(obj)
+    q, p = [], []
+    for name in queries:
+        static = inspect.getattr_static(cls, name, None)
+        (p if isinstance(static, property) else q).append(name)
+    return q, list(commands), p
+
+
+# ---------------------------------------------------------------------------
+# shared state and patch bookkeeping
+# ---------------------------------------------------------------------------
+
+
+class Hooks:
+    def __init__(self):
+        self.rec: Recorder | None = None
+        self.mode = ""                      # "record" | "replay"
+        self.undo: list = []
+        self.depth = _real_threading.local()    # source-seam re-entrancy
+        self.last_state: dict[int, dict] = {}
+        self.seed = 0
+        self.workers: list = []             # replay: started, not yet run
+        self.cursor: core.Cursor | None = None
+
+    def patch(self, owner, name, new):
+        old = owner.__dict__[name] if isinstance(owner, type) \
+            else getattr(owner, name)
+        setattr(owner, name, new)
+        self.undo.append((owner, name, old))
+
+    def uninstall(self):
+        for owner, name, old in reversed(self.undo):
+            setattr(owner, name, old)
+        self.undo.clear()
+
+
+H = Hooks()
+
+
+@contextlib.contextmanager
+def _inside_source():
+    """Calls a source makes on itself are not separate items."""
+    depth = getattr(H.depth, "n", 0)
+    H.depth.n = depth + 1
+    try:
+        yield depth == 0
+    finally:
+        H.depth.n = depth
+
+
+def _quiet() -> bool:
+    """True inside a boundary call or a source call. Whatever such a call
+    does internally is part of it: replay answers it from the recording and
+    never runs it, so recording the pieces as well would not replay."""
+    return getattr(H.depth, "n", 0) > 0
+
+
+def _guarded(fn):
+    @functools.wraps(fn)
+    def inner(*args, **kwargs):
+        with _inside_source():
+            return fn(*args, **kwargs)
+    return inner
+
+
+def _station_view(station) -> dict:
+    return {"ident": getattr(station, "ident", ""),
+            "position": getattr(station, "position", ""),
+            "mhz": getattr(station, "mhz", 0.0),
+            "facility": getattr(station, "facility", ""),
+            "callsign": getattr(station, "callsign", "")}
+
+
+# ---------------------------------------------------------------------------
+# observers: outbound items, installed in record AND replay
+# ---------------------------------------------------------------------------
+
+
+def install_observers():
+    from .. import logs
+    from ..engine import Engine
+
+    orig_speak, orig_emit = Engine.speak, Engine.emit
+
+    @functools.wraps(orig_speak)
+    def speak(self, text, station, atis=False, language="en"):
+        rec = H.rec
+        if rec is not None and not _quiet():
+            rec.emit("out", "tx", text=text, station=_station_view(station),
+                     atis=bool(atis), language=language)
+        return orig_speak(self, text, station, atis, language)
+
+    @functools.wraps(orig_emit)
+    def emit(self, kind, text, speaker="", *, key="", action="", **params):
+        rec = H.rec
+        if rec is not None and not _quiet():
+            rec.emit("out", "ui", ev=kind, text=text, speaker=speaker,
+                     key=key, action=action,
+                     params={k: str(v) for k, v in params.items()})
+        return orig_emit(self, kind, text, speaker, key=key, action=action,
+                         **params)
+
+    H.patch(Engine, "speak", speak)
+    H.patch(Engine, "emit", emit)
+
+    orig_write = logs.RadioLog.write
+
+    @functools.wraps(orig_write)
+    def write(self, kind, **fields):
+        rec = H.rec
+        if rec is not None and self is logs.RADIO and not _quiet():
+            rec.emit("out", "radio_log", rk=kind, fields=fields)
+        return orig_write(self, kind, **fields)
+
+    H.patch(logs.RadioLog, "write", write)
+
+
+# ---------------------------------------------------------------------------
+# record: drivers
+# ---------------------------------------------------------------------------
+
+
+def _bind(orig, self, args, kwargs):
+    bound = inspect.signature(orig).bind(self, *args, **kwargs)
+    bound.apply_defaults()
+    values = dict(bound.arguments)
+    values.pop("self", None)
+    return values
+
+
+def install_drivers():
+    from ..engine import Engine
+
+    for name in ENTRY_POINTS:
+        orig = getattr(Engine, name)
+
+        def make(name, orig):
+            @functools.wraps(orig)
+            def wrapper(self, *args, **kwargs):
+                rec = H.rec
+                if rec is None:
+                    return orig(self, *args, **kwargs)
+                with rec.unit(name, args=list(args), kwargs=kwargs or None):
+                    return orig(self, *args, **kwargs)
+            return wrapper
+        H.patch(Engine, name, make(name, orig))
+
+    orig_tick = Engine._one_tick
+
+    @functools.wraps(orig_tick)
+    def one_tick(self):
+        rec = H.rec
+        if rec is None:
+            return orig_tick(self)
+        with rec.unit("tick"):
+            return orig_tick(self)
+
+    H.patch(Engine, "_one_tick", one_tick)
+
+    orig_text = Engine.handle_text
+
+    @functools.wraps(orig_text)
+    def handle_text(self, *args, **kwargs):
+        rec = H.rec
+        if rec is None:
+            return orig_text(self, *args, **kwargs)
+        with rec.unit("handle_text") as outermost:
+            if outermost is not None:
+                v = _bind(orig_text, self, args, kwargs)
+                rec.emit("in", "pilot_text", text=v["text"],
+                         language=v["language"], speaker=v["speaker"],
+                         confidence=v["confidence"],
+                         mhz=getattr(self.state, "com1_active", 0.0))
+            return orig_text(self, *args, **kwargs)
+
+    H.patch(Engine, "handle_text", handle_text)
+
+    orig_tx = Engine._handle_transmission
+
+    @functools.wraps(orig_tx)
+    def handle_transmission(self, captured):
+        rec = H.rec
+        if rec is None:
+            return orig_tx(self, captured)
+        with rec.unit("handle_transmission",
+                      seconds=getattr(captured, "seconds", None),
+                      sample_rate=getattr(captured, "sample_rate", None)):
+            return orig_tx(self, captured)
+
+    H.patch(Engine, "_handle_transmission", handle_transmission)
+
+    orig_stop = Engine.stop
+
+    @functools.wraps(orig_stop)
+    def stop(self):
+        try:
+            return orig_stop(self)
+        finally:
+            close_recording()
+
+    H.patch(Engine, "stop", stop)
+
+
+# ---------------------------------------------------------------------------
+# record: the SimConnect-wrapper seam
+# ---------------------------------------------------------------------------
+
+_STATE_SKIP = frozenset({"timestamp"})
+
+
+def state_fields(state) -> dict:
+    return {f.name: getattr(state, f.name) for f in dataclasses.fields(state)
+            if f.name not in _STATE_SKIP}
+
+
+def install_source_seam():
+    from ..sim import source as S
+
+    for cls in (S.SimConnectSource, S.ManualSource):
+        _wrap_source_class(cls)
+
+
+def _wrap_source_class(cls):
+    kind = "simconnect" if cls.__name__ == "SimConnectSource" else "manual"
+
+    orig_read = cls.read
+
+    @functools.wraps(orig_read)
+    def read(self):
+        rec = H.rec
+        if rec is None:
+            return orig_read(self)
+        with _inside_source() as top:
+            try:
+                state = orig_read(self)
+            except BaseException as exc:
+                if top:
+                    rec.emit("in", "state", src=kind,
+                             exc=f"{type(exc).__name__}: {exc}")
+                raise
+            if top:
+                now = state_fields(state)
+                last = H.last_state.get(id(self))
+                delta = now if last is None else {
+                    k: v for k, v in now.items() if encode(v) != encode(last.get(k))}
+                H.last_state[id(self)] = now
+                rec.emit("in", "state", src=kind, full=last is None,
+                         ts=round(state.timestamp - rec.header["mono_start"], 6),
+                         f=delta)
+            return state
+
+    cls.read = read
+    H.undo.append((cls, "read", orig_read))
+
+    if hasattr(cls, "read_now"):
+        orig_now = cls.read_now
+
+        @functools.wraps(orig_now)
+        def read_now(self, attribute):
+            rec = H.rec
+            if rec is None:
+                return orig_now(self, attribute)
+            with _inside_source() as top:
+                value = orig_now(self, attribute)
+                if top:
+                    rec.emit("in", "simvar", attribute=attribute, value=value)
+                return value
+
+        cls.read_now = read_now
+        H.undo.append((cls, "read_now", orig_now))
+
+    for call in ("set_com", "swap_com", "set_squawk", "pushback", "connect",
+                 "close"):
+        orig = getattr(cls, call, None)
+        if orig is None:
+            continue
+
+        def make(call, orig):
+            @functools.wraps(orig)
+            def wrapper(self, *args, **kwargs):
+                rec = H.rec
+                if rec is None:
+                    return orig(self, *args, **kwargs)
+                with _inside_source() as top:
+                    try:
+                        ret = orig(self, *args, **kwargs)
+                    except BaseException as exc:
+                        if top:
+                            rec.emit("out", "sim_write", call=call,
+                                     args=list(args), kwargs=kwargs or None,
+                                     exc=f"{type(exc).__name__}: {exc}")
+                        raise
+                    if top:
+                        rec.emit("out", "sim_write", call=call,
+                                 args=list(args), kwargs=kwargs or None,
+                                 ret=ret)
+                    return ret
+            return wrapper
+        setattr(cls, call, make(call, orig))
+        H.undo.append((cls, call, orig))
+
+
+# ---------------------------------------------------------------------------
+# record: threads
+# ---------------------------------------------------------------------------
+
+
+def _worker_label(name, target):
+    if name:
+        return name
+    return getattr(target, "__qualname__", "worker")
+
+
+class _ThreadingProxy:
+    """Stands in for ``threading`` in ``wilcoatc.engine`` only."""
+
+    def __init__(self, thread_cls):
+        self.Thread = thread_cls
+
+    def __getattr__(self, name):
+        return getattr(_real_threading, name)
+
+
+def make_record_thread():
+    class RecordThread(_real_threading.Thread):
+        def __init__(self, group=None, target=None, name=None, args=(),
+                     kwargs=None, *, daemon=None):
+            super().__init__(group=group, target=target, name=name,
+                             args=args, kwargs=kwargs, daemon=daemon)
+            self._label = _worker_label(name, target)
+            self._looping = getattr(target, "__qualname__", "") in LOOPING_TARGETS
+
+        def run(self):
+            rec = H.rec
+            if rec is None or self._looping:
+                return super().run()
+            with rec.unit("worker:" + self._label):
+                return super().run()
+    return RecordThread
+
+
+class ReplayThread:
+    """``Thread.start()`` defers; the body runs when its recorded unit is
+    delivered (``run_worker``)."""
+
+    def __init__(self, group=None, target=None, name=None, args=(),
+                 kwargs=None, *, daemon=None):
+        self._target, self._args = target, tuple(args)
+        self._kwargs = dict(kwargs or {})
+        self.name = name or ""
+        self.daemon = daemon
+        self._label = _worker_label(name, target)
+        self._started = False
+
+    def start(self):
+        self._started = True
+        H.workers.append(self)
+
+    def is_alive(self):
+        return self in H.workers
+
+    def join(self, timeout=None):
+        return None
+
+    def run(self):
+        if self._target is not None:
+            self._target(*self._args, **self._kwargs)
+
+
+def run_worker(item, cursor):
+    label = item["name"][len("worker:"):]
+    for i, w in enumerate(H.workers):
+        if w._label == label:
+            del H.workers[i]
+            w.run()
+            return
+    raise cursor.fail(f"recorded worker {label!r} was never started by the "
+                      f"engine (pending: {[w._label for w in H.workers]})",
+                      item)
+
+
+# ---------------------------------------------------------------------------
+# record: boundaries, devices, recogniser, provider
+# ---------------------------------------------------------------------------
+
+
+def wrap_record_boundaries(engine, rec):
+    for attr, (queries, commands) in BOUNDARIES.items():
+        real = getattr(engine, attr, None)
+        if real is None:
+            continue
+        q, c, p = _members(real, queries, commands)
+        for name in q + c:
+            method = getattr(real, name, None)
+            if callable(method):
+                setattr(real, name, _guarded(method))
+        setattr(engine, attr, B.BoundaryProxy(real, attr, rec, queries=q,
+                                              commands=c, props=p))
+    for attr, props in DEVICES.items():
+        real = getattr(engine, attr, None)
+        if real is not None:
+            setattr(engine, attr, B.BoundaryProxy(real, attr, rec, props=props))
+    _fix_aliases(engine)
+
+    understanding = getattr(engine, "understanding", None)
+    provider = getattr(understanding, "provider", None)
+    if provider is not None:
+        q, c, p = _members(provider, ("classify", "available"), ())
+        understanding.provider = B.BoundaryProxy(provider, "provider", rec,
+                                                  queries=q, props=p)
+
+    recog = engine.recognizer
+    real_transcribe = recog.transcribe
+
+    def transcribe(audio, sample_rate, *a, **k):
+        t = real_transcribe(audio, sample_rate, *a, **k)
+        rec.emit("in", "stt", text=t.text, confidence=t.confidence,
+                 language=t.language,
+                 language_confidence=t.language_confidence,
+                 duration_s=t.duration_s)
+        return t
+    recog.transcribe = transcribe
+
+
+def _fix_aliases(engine):
+    for holder, attr, source in ALIASES:
+        obj = getattr(engine, holder, None)
+        if obj is not None and hasattr(obj, attr):
+            setattr(obj, attr, getattr(engine, source))
+
+
+# ---------------------------------------------------------------------------
+# record: header, install, close
+# ---------------------------------------------------------------------------
+
+
+def _sha256_file(path) -> str:
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+def config_snapshot(config) -> dict:
+    data = dataclasses.asdict(config)
+    ai = data.get("ai")
+    if isinstance(ai, dict) and ai.get("api_key"):
+        ai["api_key"] = "<redacted>"
+    return encode(data)
+
+
+def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
+    navdb = getattr(engine, "navdb", None)
+    path = getattr(navdb, "path", None)
+    try:
+        from .. import config as _cfg
+        cfg_path = Path(getattr(_cfg, "CONFIG_PATH", "config.yaml"))
+    except Exception:
+        cfg_path = Path("config.yaml")
+    source = engine.source
+    head = {
+        "id": hashlib.sha256(os.urandom(8)).hexdigest()[:12],
+        "config": config_snapshot(engine.config),
+        "config_sha256": _sha256_file(cfg_path),
+        "navdb": {"path": str(path or ""), "sha256": _sha256_file(path)
+                  if path else ""},
+        "seed": seed,
+        "hash": seeding.hash_status(),
+        "hash_unpinned": not seeding.hash_status()["pinned"],
+        "language": list(getattr(engine, "languages", []) or []),
+        "source_kind": ("simconnect" if type(source).__name__ ==
+                        "SimConnectSource" else "manual"),
+        "sim_attached": getattr(source, "_sim", None) is not None,
+        "llm": {"provider": engine.config.ai.provider,
+                "available": bool(getattr(engine.understanding,
+                                          "model_available", False))},
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "utc_offset_s": -(__import__("time").timezone),
+    }
+    head.update(extra or {})
+    return head
+
+
+_recording: dict = {}
+
+
+def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
+                    wall=None, extra=None) -> Recorder:
+    """Called once the engine exists. ``out`` is a path or a text stream."""
+    seed = seeding.force_seed(None, seed)
+    stream = open(out, "w", encoding="utf-8", newline="\n", buffering=1) \
+        if isinstance(out, (str, os.PathLike)) else out
+    kw = {}
+    if mono:
+        kw["mono"] = mono
+    if wall:
+        kw["wall"] = wall
+    rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,
+                                       extra=extra), serialize=serialize, **kw)
+    H.rec = rec
+    H.mode = "record"
+    _recording["started"] = True
+    wrap_record_boundaries(engine, rec)
+    _recording["stream"] = stream if stream is not out else None
+    return rec
+
+
+def close_recording():
+    rec = H.rec
+    if rec is not None and H.mode == "record":
+        rec.close()
+        H.rec, H.mode = None, ""
+        H.last_state.clear()
+    stream = _recording.pop("stream", None)
+    if stream is not None:
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
+def install_record(out, *, serialize=True, seed=None, clock_fns=None,
+                   header_extra=None):
+    """Patch everything for recording. The recorder itself is created when the
+    first Engine finishes ``__init__`` (its header needs the config).
+
+    ``seed``, ``clock_fns`` ((mono, wall)) and ``header_extra`` exist for the
+    synthetic scenario, which records under a virtual clock and a fixed seed."""
+    from ..engine import Engine
+
+    seed = seeding.force_seed(None, seed)
+    seeding.seed_everything(seed)
+    modules = _install_randomness(seed)
+    install_observers()
+    install_drivers()
+    install_source_seam()
+    H.patch(sys.modules["wilcoatc.engine"], "threading",
+            _ThreadingProxy(make_record_thread()))
+    undo_hash = seeding.install_hash_shim()
+    orig_init = Engine.__init__
+
+    @functools.wraps(orig_init)
+    def init(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        if H.rec is None:
+            mono, wall = clock_fns or (None, None)
+            start_recording(self, out, serialize=serialize, seed=seed,
+                            mono=mono, wall=wall, extra=header_extra)
+
+    H.patch(Engine, "__init__", init)
+    atexit.register(close_recording)
+
+    def undo():
+        undo_hash()
+        modules()
+        H.uninstall()
+    return undo
+
+
+# ---------------------------------------------------------------------------
+# randomness: both modes
+# ---------------------------------------------------------------------------
+
+
+class _RandomProxy:
+    """``random`` as seen by three atc modules: an unseeded ``Random()`` gets
+    a seed derived from the recorded one and the construction order."""
+
+    def __init__(self, base: int):
+        self._base, self._n = base, 0
+
+    def Random(self, seed=None):          # noqa: N802 (module API)
+        if seed is None:
+            self._n += 1
+            seed = f"{self._base}:{self._n}"
+        return random.Random(seed)
+
+    def __getattr__(self, name):
+        return getattr(random, name)
+
+
+def _install_randomness(base: int):
+    proxy = _RandomProxy(base)
+    patched = []
+    for name in RANDOM_MODULES:
+        mod = sys.modules.get(name)
+        if mod is not None and getattr(mod, "random", None) is random:
+            mod.random = proxy
+            patched.append(mod)
+
+    def undo():
+        for mod in patched:
+            mod.random = random
+    return undo
+
+
+# ---------------------------------------------------------------------------
+# replay: fakes
+# ---------------------------------------------------------------------------
+
+
+class FakeSource:
+    """StateSource + RadioWriter that serves the recorded state frames."""
+
+    def __init__(self, cursor, out, header):
+        self._cur, self._out = cursor, out
+        self._fields: dict = {}
+        self._mono_start = header.get("mono_start", 0.0)
+        self._kind = header.get("source_kind", "manual")
+        if self._kind == "simconnect" and header.get("sim_attached"):
+            self._sim = object()        # attach_simulator_traffic keys on it
+
+    @property
+    def connected(self) -> bool:
+        if self._kind == "manual":
+            return True
+        return bool(self._fields.get("connected", True))
+
+    def connect(self):
+        return self._write("connect", (), {}, True)
+
+    def close(self):
+        return self._write("close", (), {}, None)
+
+    def read(self):
+        from ..sim.state import AircraftState
+        item = self._cur.answer("state")
+        if "exc" in item:
+            raise B.FeedError(item["exc"])
+        if item.get("full"):
+            self._fields = {}
+        self._fields.update(decode(item["f"]))
+        state = AircraftState(**self._fields)
+        state.timestamp = self._mono_start + item["ts"]
+        return state
+
+    def read_now(self, attribute):
+        return decode(self._cur.answer("simvar", attribute=attribute)["value"])
+
+    def _write(self, call, args, kwargs, default):
+        recorded = self._cur.next_write(call)
+        ret = decode(recorded.get("ret")) if recorded else default
+        self._out.emit("out", "sim_write", call=call, args=list(args),
+                       kwargs=kwargs or None, ret=ret)
+        return ret
+
+    def set_com(self, *a, **k):
+        return self._write("set_com", a, k, False)
+
+    def swap_com(self, *a, **k):
+        return self._write("swap_com", a, k, False)
+
+    def set_squawk(self, *a, **k):
+        return self._write("set_squawk", a, k, False)
+
+    def pushback(self, *a, **k):
+        return self._write("pushback", a, k, False)
+
+    def __getattr__(self, name):
+        # ManualSource has ``update``; SimConnectSource does not. The engine
+        # keys on hasattr (engine.py:1685).
+        if name == "update" and self._kind == "manual":
+            return lambda **fields: None
+        raise AttributeError(name)
+
+
+class FakeDevice:
+    """player / cabin / microphone: status is served, actions are no-ops."""
+
+    def __init__(self, name, props, cursor):
+        self._n, self._props, self._cur = name, frozenset(props), cursor
+
+    def __getattr__(self, attr):
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        if attr in self._props:
+            if self._cur is None:           # recording a synthetic run
+                return 0.0 if attr.endswith("_for") else False
+            return decode(self._cur.answer("feed", o=self._n, m="@" + attr,
+                                           args=[])["result"])
+        return lambda *a, **k: None
+
+
+class FakeSynth:
+    def speak(self, *a, **k):
+        return types.SimpleNamespace(audio=None, sample_rate=16000)
+
+    def __getattr__(self, attr):
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        return lambda *a, **k: None
+
+
+class FakeRecognizer:
+    """Replay: serves the recorded transcript. Recording a synthetic run:
+    pops the next line of ``script`` (there is no audio, only text)."""
+
+    allow_download = False
+
+    def __init__(self, cursor, script=None):
+        self._cur, self._script = cursor, script
+
+    def transcribe(self, audio, sample_rate, *a, **k):
+        from ..audio.stt import Transcript
+        if self._cur is None:
+            text = self._script.pop(0) if self._script else ""
+            return Transcript(text=text, confidence=0.9, duration_s=2.0,
+                              language="en", language_confidence=1.0)
+        item = self._cur.answer("stt")
+        return Transcript(text=item["text"], confidence=item["confidence"],
+                          duration_s=item.get("duration_s", 0.0),
+                          language=item.get("language", "en"),
+                          language_confidence=item.get("language_confidence",
+                                                       1.0))
+
+    def __getattr__(self, attr):
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        return lambda *a, **k: None
+
+
+class ReplayProvider:
+    def __init__(self, cursor, available):
+        self._cur, self._available = cursor, available
+        self.name, self.model = "replay", "recorded"
+
+    @property
+    def available(self):
+        return self._available
+
+    def classify(self, prompt, system):
+        ans = self._cur.answer("feed", o="provider", m="classify",
+                               args=[prompt, system])
+        if "exc" in ans:
+            raise B.FeedError(ans["exc"])
+        return decode(ans["result"])
+
+
+def config_from_header(header):
+    from .. import config as cfg_mod
+    cfg = cfg_mod.Config()
+    cfg_mod._merge(cfg, decode(header["config"]))
+    return cfg
+
+
+def build_headless_engine(config, navdb, *, cursor=None, header=None,
+                          stt_script=None):
+    """An Engine with every device faked. In replay (``cursor`` given) the
+    fakes serve recorded answers; with no cursor (recording a synthetic
+    scenario) they are inert and the boundaries are wrapped by the record
+    hooks as usual."""
+    from .. import engine as E
+
+    undo = []
+
+    def swap(name, value):
+        undo.append((E, name, getattr(E, name)))
+        setattr(E, name, value)
+
+    swap("Synthesizer", lambda *a, **k: FakeSynth())
+    swap("Recognizer", (lambda *a, **k: FakeRecognizer(cursor))
+         if cursor else (lambda *a, **k: FakeRecognizer(None, stt_script)))
+    for attr, cls_name in (("player", "RadioPlayer"), ("cabin", "CabinPlayer"),
+                           ("microphone", "MicrophoneCapture")):
+        swap(cls_name, (lambda attr=attr: lambda *a, **k: FakeDevice(
+            attr, DEVICES[attr], cursor))())
+    if cursor is not None:
+        provider_on = (header or {}).get("llm", {}).get("provider", "none") \
+            not in ("", "none", "off", "disabled")
+        swap("build_provider",
+             lambda *a, **k: ReplayProvider(
+                 cursor, bool(header["llm"]["available"])) if provider_on
+             else None)
+    try:
+        engine = E.Engine(config, navdb)
+    finally:
+        for mod, name, old in reversed(undo):
+            setattr(mod, name, old)
+    return engine
+
+
+def wrap_replay_boundaries(engine, cursor, out):
+    for attr, (queries, commands) in BOUNDARIES.items():
+        real = getattr(engine, attr, None)
+        if real is None:
+            continue
+        q, c, p = _members(real, queries, commands)
+        setattr(engine, attr, B.BoundaryStub(attr, cursor, out, queries=q,
+                                             commands=c, props=p, target=real))
+    _fix_aliases(engine)
+
+
+# ---------------------------------------------------------------------------
+# replay: the driver
+# ---------------------------------------------------------------------------
+
+
+def _decode_args(item):
+    args = [decode(a) for a in (decode_list(item.get("args")))]
+    kwargs = decode(item.get("kwargs")) or {}
+    return args, kwargs
+
+
+def decode_list(value):
+    value = decode(value)
+    return list(value) if value else []
+
+
+class Replayer:
+    def __init__(self, recording: Recording, navdb_path):
+        self.recording = recording
+        self.navdb_path = Path(navdb_path)
+        self.engine = None
+
+    def handlers(self, cursor, rec):
+        hdr = self.recording.header
+        # Nothing is observed while the engine is constructed: the recorder
+        # did not exist yet when the original was.
+        H.rec, H.mode, H.cursor = None, "replay", cursor
+        H.workers = []
+        random.seed(hdr.get("seed", 0))
+        self._undo_random = _install_randomness(hdr.get("seed", 0))
+        self._undo_hash = seeding.install_hash_shim()
+        install_observers()
+        H.patch(sys.modules["wilcoatc.engine"], "threading",
+                _ThreadingProxy(ReplayThread))
+        from ..navdata.db import NavDB
+        config = config_from_header(hdr)
+        engine = build_headless_engine(config, NavDB(self.navdb_path),
+                                       cursor=cursor, header=hdr)
+        engine.source = FakeSource(cursor, rec, hdr)
+        wrap_replay_boundaries(engine, cursor, rec)
+        self.engine = engine
+        H.rec = rec
+
+        def call(name):
+            def handler(item, cur):
+                args, kwargs = _decode_args(item)
+                getattr(engine, name)(*args, **kwargs)
+            return handler
+
+        def tick(item, cur):
+            engine._one_tick()
+
+        def handle_text(item, cur):
+            pt = cur.answer("pilot_text")
+            engine.handle_text(pt["text"], pt.get("language"),
+                               speaker=pt.get("speaker", ""),
+                               confidence=pt.get("confidence", 1.0))
+
+        def handle_transmission(item, cur):
+            captured = types.SimpleNamespace(
+                audio=None, sample_rate=item.get("sample_rate"),
+                seconds=item.get("seconds"))
+            engine._handle_transmission(captured)
+
+        table = {name: call(name) for name in ENTRY_POINTS}
+        table.update({"tick": tick, "handle_text": handle_text,
+                      "handle_transmission": handle_transmission})
+
+        class _Workers(dict):
+            def get(self, key, default=None):
+                if isinstance(key, str) and key.startswith("worker:"):
+                    return run_worker
+                return super().get(key, default)
+        return _Workers(table)
+
+    def run(self):
+        hdr = self.recording.header
+        clock = C.VirtualClock(hdr.get("wall_start", 0.0),
+                               hdr.get("mono_start", 0.0),
+                               hdr.get("utc_offset_s", 0))
+        patch = C.install(clock)
+        try:
+            out, rec = core.run(self.recording, self.handlers, clock=clock,
+                                patch=patch,
+                                out_header={"mode": "replay"})
+        finally:
+            patch.uninstall()
+            for undo in (getattr(self, "_undo_random", None),
+                         getattr(self, "_undo_hash", None)):
+                if undo:
+                    undo()
+            H.uninstall()
+            H.rec, H.mode, H.cursor = None, "", None
+        return out
+
+
+def prepare_data_dir(navdb_src) -> Path:
+    """A throwaway WILCOATC_DATA with a copy of nav.sqlite: replace_airport()
+    writes it (navdata/localdata.py:144), so replay never touches the real one."""
+    import shutil
+    root = Path(tempfile.mkdtemp(prefix="wilcoatc-replay-"))
+    nav = root / "data" / "navdata"
+    nav.mkdir(parents=True)
+    dest = nav / "nav.sqlite"
+    shutil.copyfile(navdb_src, dest)
+    os.environ["WILCOATC_DATA"] = str(root)
+    try:
+        from .. import paths
+        paths._data_root = None
+    except Exception:
+        pass
+    return dest
+
+
+def replay_file(path, navdb=None) -> Recording:
+    rec = read_file(path)
+    src = navdb or rec.header.get("navdb", {}).get("path")
+    if not src or not Path(src).exists():
+        raise FileNotFoundError(
+            f"nav database {src!r} not found; pass --navdb")
+    sha = rec.header.get("navdb", {}).get("sha256")
+    if sha and _sha256_file(src) != sha:
+        print("warning: nav database differs from the recorded one "
+              "(sha256 mismatch)", file=sys.stderr)
+    dest = prepare_data_dir(src)
+    return Replayer(rec, dest).run()
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def main(cmd, rest, *, serialize=True) -> int:
+    import argparse
+    p = argparse.ArgumentParser(prog=f"python -m wilcoatc.replay {cmd}")
+    if cmd == "record":
+        p.add_argument("-o", "--out", default="session.wreplay")
+        p.add_argument("app", nargs=argparse.REMAINDER,
+                       help="arguments for the wilcoatc CLI, after --")
+        a = p.parse_args(rest)
+        app = [x for x in a.app if x != "--"]
+        from .. import cli
+        _recording.pop("started", None)
+        undo = install_record(a.out, serialize=serialize)
+        try:
+            code = int(cli.main(app) or 0)
+        finally:
+            started = _recording.get("started")
+            close_recording()
+            undo()
+        if started:
+            print(f"recorded -> {a.out}", file=sys.stderr)
+        else:
+            print("nothing recorded: that command never created an Engine "
+                  "(run the app or a flight command)", file=sys.stderr)
+        return code
+    if cmd == "replay":
+        p.add_argument("recording")
+        p.add_argument("-o", "--out", default="")
+        p.add_argument("--navdb", default="")
+        p.add_argument("--golden", default="")
+        a = p.parse_args(rest)
+        run = replay_file(a.recording, a.navdb or None)
+        from . import normalise as N
+        lines = N.normalise(run)
+        if a.out:
+            N.write_golden(a.out, lines, {"from": os.path.basename(a.recording)})
+        if a.golden:
+            g = N.read_golden(a.golden)[1]
+            d = N.diff_lines(g, lines)
+            if d:
+                sys.stdout.write(N.unified(g, lines))
+                return 1
+            print("identical to golden")
+        else:
+            print(f"replayed: {len(lines)} outbound items")
+        return 0
+    if cmd == "synth":
+        from . import scenario
+        return scenario.main(rest, serialize=serialize)
+    print(f"unknown command {cmd}", file=sys.stderr)
+    return 2

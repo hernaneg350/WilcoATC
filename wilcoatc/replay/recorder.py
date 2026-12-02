@@ -1,0 +1,126 @@
+"""The recorder: one lock and one counter that order everything.
+
+Every inbound answer, outbound emission, unit boundary and spawn goes through
+:meth:`Recorder.emit`. Inside a single leaf lock it takes the next ``seq``,
+reads the clock, and writes the line, so file order, seq order and the time
+stamps are one total order however many threads produce items.
+
+Causality: a seq is stamped when an item *crosses the seam*, not when its side
+effect lands in the engine. Units (:meth:`Recorder.unit`) close that gap: with
+``serialize=True`` an RLock makes each unit (a tick, an entry-point call, a
+worker body) atomic, so capture order is causal order. With ``serialize=False``
+any item emitted by one thread while another thread has a unit open carries
+``"overlap": [unit ids]`` and replay treats it as ordering-ambiguous.
+
+Lock order, always: unit lock, then any SimConnect lock, then this recorder's
+leaf lock. The leaf lock is never held while calling out.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import threading
+import time as _time
+from typing import Any, Callable
+
+from .codec import encode
+from .fileformat import Writer, make_header
+
+# Bound at import so a patched ``time`` module in wilcoatc namespaces never
+# changes the recorder's own stamps.
+_real_monotonic = _time.monotonic
+_real_time = _time.time
+
+
+class Recorder:
+    def __init__(self, stream, header: dict | None = None, *,
+                 serialize: bool = True,
+                 mono: Callable[[], float] = _real_monotonic,
+                 wall: Callable[[], float] = _real_time):
+        self._mono = mono
+        self._wall = wall
+        self._mono0 = mono()
+        self._wall0 = wall()
+        head = make_header(wall_start=self._wall0, mono_start=self._mono0,
+                           serialize=bool(serialize), **(header or {}))
+        self.header = head
+        self._writer = Writer(stream, head)
+        self._lock = threading.Lock()
+        self.unit_lock = threading.RLock()
+        self.serialize = serialize
+        self._seq = 0
+        self._unit_ids = 0
+        self._open_units: dict[int, tuple[int, str]] = {}   # id -> (thread, name)
+        self._local = threading.local()
+        self.closed = False
+
+    # -- items ---------------------------------------------------------
+
+    def emit(self, direction: str, kind: str, **fields: Any) -> int:
+        """Record one item and return its seq. Fields are codec-encoded
+        *before* the lock is taken, so a slow ``repr`` cannot hold it."""
+        body = {k: encode(v) for k, v in fields.items()}
+        me = threading.get_ident()
+        with self._lock:
+            if self.closed:
+                return -1
+            seq = self._seq
+            self._seq += 1
+            item = {"seq": seq,
+                    "t": round(self._mono() - self._mono0, 6),
+                    "tw": round(self._wall() - self._wall0, 6),
+                    "dir": direction, "kind": kind}
+            item.update(body)
+            others = sorted(i for i, (th, _n) in self._open_units.items()
+                           if th != me)
+            if others and not kind.startswith("raw_"):
+                item["overlap"] = others
+            self._writer.write_item(item)
+        return seq
+
+    # -- units ---------------------------------------------------------
+
+    @contextlib.contextmanager
+    def unit(self, name: str, **fields: Any):
+        """One logical unit of engine work. Re-entrant: only the outermost
+        unit on a thread is recorded."""
+        depth = getattr(self._local, "depth", 0)
+        if depth:
+            self._local.depth = depth + 1
+            try:
+                yield None
+            finally:
+                self._local.depth = depth
+            return
+        if self.serialize:
+            self.unit_lock.acquire()
+        try:
+            with self._lock:
+                self._unit_ids += 1
+                uid = self._unit_ids
+                self._open_units[uid] = (threading.get_ident(), name)
+            self._local.depth = 1
+            self.emit("in", "unit_begin", unit=uid, name=name, **fields)
+            try:
+                yield uid
+            finally:
+                self.emit("ctl", "unit_end", unit=uid, name=name)
+                self._local.depth = 0
+                with self._lock:
+                    self._open_units.pop(uid, None)
+        finally:
+            if self.serialize:
+                self.unit_lock.release()
+
+    # -- lifecycle -----------------------------------------------------
+
+    def close(self) -> None:
+        with self._lock:
+            if self.closed:
+                return
+            self.closed = True
+            self._writer.close()
+
+    @property
+    def count(self) -> int:
+        return self._seq
