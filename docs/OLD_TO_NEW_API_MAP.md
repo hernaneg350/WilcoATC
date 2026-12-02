@@ -70,8 +70,6 @@ Phase 3. Each goes into the register; no loss is silent.
    - Phase 2.2: the user validates the stubbed interface (and a throwaway prototype, if you made one).
    - Phase 6.2: every replay diff at the cutover is reviewed and approved by the user.
    - Any run that needs real SimConnect, MSFS or Windows.
-   - Prerequisite: the replay harness (`wilcoatc/replay/`, `tests/`, `docs/REPLAY_FORMAT.md`) may
-     still be uncommitted in a worktree. If it is not on a branch you can build on, stop and ask.
 2. **You are about to contradict this document.** If a step in the doc seems wrong, impossible or
    to conflict with the code you found, stop and say which section, what you found, and what you
    propose. Do not work around it.
@@ -85,7 +83,11 @@ Do not stop in any other case.
 
 ## How you work
 
-- Work on a branch of your own, never on `main`. Commit with no attribution trailers.
+- Work on branch `brain-migration`. It is cut from `replay-harness` (the committed record/replay
+  harness: `wilcoatc/replay/`, `tests/`, `docs/REPLAY_FORMAT.md`) with this plan on top. Never commit
+  to `main`, `replay-harness` or `plan/brain-migration`. Commit with no attribution trailers.
+- Do not change the harness inside a commit that does anything else. A harness change gets its own
+  commit and its own entry in `docs/MIGRATION_LOG.md`.
 - Keep `docs/MIGRATION_LOG.md`: after every step, one entry (what, which commit, replay result,
   decisions you took on your own). Read it first if you lose context; it is how you resume.
 - Section 4 holds every decision: which strategy for which piece, and why it is safe. Do not choose
