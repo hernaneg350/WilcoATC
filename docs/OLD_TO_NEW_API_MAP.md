@@ -18,7 +18,7 @@ replay.
  Phase 0  SAFETY NET: scenarios, recordings   ⏸ USER records sessions
  Phase 1  The new brain interface (stubs)     ⏸ USER validates the stubs
  Phase 2  The test suite as the specification (3 unit layers, verification agents, PO agent)
- Phase 3  DELETE dead code: the first step of the implementation, one commit per deletion (4.10)
+ Phase 3  DELETE dead code: the first step of the implementation (4.10)
  Phase 4  Independent work, no new brain:     MOVE, LEAVE checks, BRIDGE skeleton, FORK,
           PARALLEL, and DECOUPLE ArrivalWatch (4.6, needs the arrival scenarios)
  Phase 5  Build the new brain, one sub-machine at a time, in new code, NOT wired in
@@ -36,7 +36,8 @@ Rules about the order:
   needs the new brain and cannot go earlier without extra regression risk waits until after it.
 - **Replay after every step.** No step is done until the replay (and any unit tests that exist)
   pass. A diff you cannot explain means you revert that step.
-- **One commit per step.** Never mix a behaviour-preserving move with a logic change.
+- **Commit by the strategy in 6.4: a coherent unit of work, not a line or a field.** Never mix a
+  behaviour-preserving move with a logic change, and never cross a phase boundary in one commit.
 - Nothing moves a half brain into production. The brain is replaced once (Phase 6).
 - The harness exists already (`wilcoatc/replay/`). You start at Phase 0.2.
 
@@ -857,7 +858,7 @@ start, with the real replay goldens to show it. Only the scaffolding we build ou
   matched `session.X`, so it can't be trusted for deletion), (2) the import guard passes, and
   (3) a dry-delete cycle where the code is replaced by something that raises, run under the replay
   goldens (7.1).
-- One revertable commit per deletion.
+- Commits follow 6.4: one per category of dead code, so each category reverts as a unit.
 
 ```
  ITEM                                        GATE (and WHEN)
@@ -1131,7 +1132,7 @@ refer to section 4, and the tests to section 7.
  PHASE 3  DELETE, the first implementation step            (DELETE, 4.10)
  ─────────────────────────────────────────────────────────────────────────────────────────
   3.1  Remove dead code: the 7 session fields with no hits, and whatever else an
-       all-aliases scan finds unreferenced. One commit per deletion, so each reverts alone.
+       all-aliases scan finds unreferenced. Commit per category of dead code (6.4).
        Gates (4.10): all-alias scan, import guard, dry-delete (replace with something that
        raises), and the real goldens from Phase 0. It goes first among the implementation
        steps because it is cheap and because it is a probe: if something marked unused was in
@@ -1177,6 +1178,58 @@ brain.** Anything that needs the new brain, and cannot be done earlier without e
 risk or effort, waits until after the cutover. That is because the replay goldens can say
 something failed but not where, and tracing a failure through a half-migrated brain is the costly
 part.
+
+### 6.4 Commit strategy
+
+A high-level guide anchored on the phases above. The rule behind it: **a commit is a coherent unit
+a reviewer can hold in their head and that can be reverted on its own. It is not a line, a field or
+a method.** The step numbers in 6.3 are the upper bound on how finely work is split; most steps are
+one commit, and several small things of the same kind in one step are one commit.
+
+Three rules apply everywhere:
+- **A commit leaves things green.** The replay goldens and the unit tests that exist pass at every
+  commit, and the step's gate (4.x) has been run. Work in progress is not committed.
+- **One strategy per commit.** A MOVE is never mixed with a logic change, and a REWRITE is never
+  mixed with a deletion. This is what keeps a replay diff pointing at one cause.
+- **The log travels with the work.** The `docs/MIGRATION_LOG.md` entry for a step is in the same
+  commit as the step. A harness change is the exception: its own commit (see the brief).
+
+```
+ PHASE   COMMIT UNIT                                          TYPICAL COUNT
+ ──────  ───────────────────────────────────────────────────  ──────────────────────────────
+ 0       scenario suite (the scenario agent's output): 1      3 to 5 in total
+         goldens, once approved: 1 per group of recordings
+ 1       `brain/core/` skeleton, import guard: 1              2
+         changes after you validate the stubs: 1
+         (the throwaway prototype is not committed to the branch)
+ 2       tests by layer: routing 1, smoke 1, state-machine    5 to 8
+         tests 1 per group of sub-machines; the loss
+         register: 1
+ 3       DELETE by category, not by item: session fields,     3 to 5
+         brain methods, helpers and modules. If a replay
+         diff shows a wrong "unused", split that one
+         category to find the item
+ 4       one per step 4.1 to 4.5, with its tests              ~ 5 to 8
+         FORK: 1 per policy family (approach, runway,
+         altitude, vfr, plan, atis) with its differential tests
+         DECOUPLE: 1 per cluster (4), as in 4.6
+ 5       1 per sub-machine, its code and its tests together   ~ 8 to 10
+         the router last: 1
+ 6       shadow run: 1. THE CUTOVER: 1 commit, the swap and   2 to 3
+         nothing else, so it reverts as a unit. Fixes after
+         your review of the diffs: separate commits
+ 7       1 per Watch (decouple, then port)                     ~ 6 to 8
+         final DELETE by category: shims, the FACADE, the
+         old brain (the old brain last, alone)
+```
+
+The counts are rough, to show the scale. Too many commits is the failure to avoid: if a step has
+produced several commits of the same kind, they should have been one.
+
+A commit message names the phase and step and says what was run. For example
+`[P3.1] Delete dead FlightSession fields` with a body listing the gates that passed. There are no
+attribution trailers. In doubt, prefer fewer, larger coherent commits over many small ones, as long
+as the commit stays on one strategy and one side of a phase boundary.
 
 ---
 
