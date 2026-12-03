@@ -15,10 +15,10 @@ replay.
 ## The order of work (the full version is 6.3; do not reorder it)
 
 ```
- Phase 0  DELETE dead code first              one commit per deletion, gated (4.10)
- Phase 1  SAFETY NET: scenarios, recordings   ⏸ USER records sessions
- Phase 2  The new brain interface (stubs)     ⏸ USER validates the stubs
- Phase 3  The test suite as the specification (3 unit layers, verification agents, PO agent)
+ Phase 0  SAFETY NET: scenarios, recordings   ⏸ USER records sessions
+ Phase 1  The new brain interface (stubs)     ⏸ USER validates the stubs
+ Phase 2  The test suite as the specification (3 unit layers, verification agents, PO agent)
+ Phase 3  DELETE dead code: the first step of the implementation, one commit per deletion (4.10)
  Phase 4  Independent work, no new brain:     MOVE, LEAVE checks, BRIDGE skeleton, FORK,
           PARALLEL, and DECOUPLE ArrivalWatch (4.6, needs the arrival scenarios)
  Phase 5  Build the new brain, one sub-machine at a time, in new code, NOT wired in
@@ -27,47 +27,51 @@ replay.
 ```
 
 Rules about the order:
-- **Delete first**, but make the recordings from the untouched v2.0.0 code plus the harness, so the
-  goldens are the original behaviour. Replay them against the post-deletion code when they exist.
+- **Do not start a phase before the one before it is finished.** Phases 0 to 2 contain no change to
+  the legacy code at all. Nothing is deleted, moved or edited in `wilcoatc/atc/`, `engine.py` or any
+  other legacy file until Phase 3, and Phase 3 does not start until the suite of Phase 2 exists.
+- **Delete first among the implementation steps**: Phase 3 comes before any porting, moving or
+  rewriting, so a wrongly marked "unused" shows up at the start, with the real goldens to show it.
 - **Everything independent of the new brain goes before the cutover**, easiest first. Anything that
   needs the new brain and cannot go earlier without extra regression risk waits until after it.
 - **Replay after every step.** No step is done until the replay (and any unit tests that exist)
   pass. A diff you cannot explain means you revert that step.
 - **One commit per step.** Never mix a behaviour-preserving move with a logic change.
 - Nothing moves a half brain into production. The brain is replaced once (Phase 6).
+- The harness exists already (`wilcoatc/replay/`). You start at Phase 0.2.
 
 ## Subagents you must spawn (plain agents with a self-contained brief; do not fork yourself)
 
 ```
  WHEN        AGENT                  JOB
  ──────────  ─────────────────────  ───────────────────────────────────────────────────────
- Phase 1.2   Scenario agent         Read every change this document plans. Find the weak
+ Phase 0.2   Scenario agent         Read every change this document plans. Find the weak
                                     points. Write (a) general-case scenarios, a normal e2e
                                     suite, and (b) scenarios that exercise the weak spots
                                     (shared-session writes, readback timing, an open exchange (a call made while the controller waits for another aircraft's readback),
                                     traffic ahead, arrival vectors/hold/approach/circuit).
- Phase 1.4   Scenario verifier      After the user records: check each recording matches its
+ Phase 0.4   Scenario verifier      After the user records: check each recording matches its
                                     scenario and what we want. Only then do they become goldens.
- Phase 3.2   Verification agents    Read the CURRENT code. Compare its behaviour with what the
+ Phase 2.2   Verification agents    Read the CURRENT code. Compare its behaviour with what the
              (iterate)              suite expects. Repeat until the suite is accepted as a full
                                     specification of current behaviour. Behaviour recorded in the
                                     loss register is ignored by them.
- Phase 3.3   Product Owner agent    Review the behaviour-loss register. Lean towards accepting a
+ Phase 2.3   Product Owner agent    Review the behaviour-loss register. Lean towards accepting a
                                     loss. A refusal must explain, from the point of view of an
                                     MSFS 2024 player, why the loss is unacceptable. A refused
                                     loss stays as behaviour to keep.
 ```
 
 Judgement calls that simplify the spec a lot while changing behaviour slightly are allowed in
-Phase 3. Each goes into the register; no loss is silent.
+Phase 2. Each goes into the register; no loss is silent.
 
 ## When you STOP and ask the user (and only then)
 
 1. **A step that needs the user.** Name which one and what exactly you need:
-   - Phase 1.3: the user records one session per scenario on Windows with real SimConnect, on
+   - Phase 0.3: the user records one session per scenario on Windows with real SimConnect, on
      v2.0.0 plus the harness. Give them the scenario list, the commit to run, and the commands.
      (Before that, show them the list so they can sign it off.)
-   - Phase 2.2: the user validates the stubbed interface (and a throwaway prototype, if you made one).
+   - Phase 1.2: the user validates the stubbed interface (and a throwaway prototype, if you made one).
    - Phase 6.2: every replay diff at the cutover is reviewed and approved by the user.
    - Any run that needs real SimConnect, MSFS or Windows.
 2. **You are about to contradict this document.** If a step in the doc seems wrong, impossible or
@@ -575,7 +579,7 @@ Now that replay exists, untangling in place is affordable, and it ends with no o
 out of the component, and the brain gains an "apply the decision" step.
 
 **Why it won't break things.**
-- **Replay first.** No edit starts until replay scenarios cover the component (6.3, Phase 1). The
+- **Replay first.** No edit starts until replay scenarios cover the component (6.3, Phase 0). The
   existing synthetic scenario is a departure and never reaches arrival code.
 - **Behaviour-preserving only.** "Move the write, not the decision." No logic changes in the same
   commit.
@@ -842,9 +846,10 @@ check they agree, then remove the old one. Three steps, each independently rever
 
 **Mechanic.** Remove code once nothing references it.
 
-**When.** DELETE is the **first** step after the safety net (6.3, Phase 0), not the last. Dead
-code is cheap to remove and the removal is a probe: if something marked unused was in fact used, we
-find out at the start, with the replay goldens to show it. Only the scaffolding we build ourselves
+**When.** DELETE is the **first implementation step** (6.3, Phase 3): after the safety net, the
+interface and the spec exist, and before any porting. It is not the last step. Dead code is cheap to
+remove and the removal is a probe: if something marked unused was in fact used, we find out at the
+start, with the real replay goldens to show it. Only the scaffolding we build ourselves
 (shims, façade, the old brain) is deleted at the end, because until then it is in use.
 
 **Why it won't break things.**
@@ -857,12 +862,12 @@ find out at the start, with the replay goldens to show it. Only the scaffolding 
 ```
  ITEM                                        GATE (and WHEN)
  ──────────────────────────────────────────  ────────────────────────────────────────────
- FIRST (Phase 0)
+ FIRST (Phase 3)
  7 session fields with no hits               real grep first: assigned_speed_kt
  (last_clearance ifr_setting atis_letter                    last_clearance ifr_setting
   contacted last_transmission_at log ...)                   atis_letter contacted
                                                             last_transmission_at log
- other dead code the all-alias scan finds    list produced in Phase 0
+ other dead code the all-alias scan finds    list produced in Phase 3
  LAST (Phase 7)
  re-export shims in session.py               when all imports point at brain/core/
  LegacyBrainAdapter                          when the last caller is ported
@@ -1001,7 +1006,7 @@ and awaiting a readback), next to runway and airspace congestion. It belongs in 
 - Gone from the engine: `_held_reply`, `_congested()`, `_first_call_missed()`, the `remember()` call
   and the composing of "stand by".
 *Behaviour change, on purpose:* in a congested exchange the answer is decided at release time, not
-at call time. A replay scenario with one congested exchange is needed to see it (Phase 1.2).
+at call time. A replay scenario with one congested exchange is needed to see it (Phase 0.2).
 *Left to the sub-machine, not to this document:* how several deferred calls from one pilot
 combine, and how this meets runway and airspace congestion. The `self.human` check (a person
 working the frequency) is not an ATC-conversation fact and stays in the engine; that is my
@@ -1096,41 +1101,41 @@ Phases run top to bottom. Inside a phase, easy and independent work goes first. 
 refer to section 4, and the tests to section 7.
 
 ```
- PHASE 0  DELETE, first            (DELETE, 4.10)
+ PHASE 0  SAFETY NET
  ─────────────────────────────────────────────────────────────────────────────────────────
-  0.1  Remove dead code: the 7 session fields with no hits, and whatever else an
-       all-aliases scan finds unreferenced. One commit per deletion, so each reverts alone.
-       Gates (4.10): all-alias scan, import guard, dry-delete (replace with something that
-       raises), and the synthetic replay we already have. It goes first because it is cheap and
-       because it is a probe: if something marked unused was in fact used, we learn it now.
-  0.2  The real recordings are made on the UNTOUCHED v2.0.0 code (the harness changes no
-       existing file), so their goldens are the original behaviour. When they exist they are
-       replayed against the post-deletion code. A diff means: revert that deletion.
-
- PHASE 1  SAFETY NET
- ─────────────────────────────────────────────────────────────────────────────────────────
-  1.1  Record/replay harness around the unchanged old engine: DONE, in `wilcoatc/replay/`
+  0.1  Record/replay harness around the unchanged old engine: DONE, in `wilcoatc/replay/`
        (format and gaps: docs/REPLAY_FORMAT.md). Built and tested on synthetic data only.
-  1.2  A scenario agent reads every change this document plans, finds the weak points, and
+  0.2  A scenario agent reads every change this document plans, finds the weak points, and
        writes (a) general-case scenarios, a normal e2e suite, and (b) scenarios that exercise
-       the weak spots (shared-session writes, readback timing, an open exchange (a call made while the controller waits for another aircraft's readback), ArrivalWatch...).
-  1.3  You record a session per scenario on Windows with real SimConnect (on v2.0.0, see 0.2).
-  1.4  The agent checks each recording matches its scenario and what we want. Approved
+       the weak spots (shared-session writes, readback timing, an open exchange (a call made
+       while the controller waits for another aircraft's readback), ArrivalWatch...).
+  0.3  You record a session per scenario on Windows with real SimConnect, on v2.0.0 plus the
+       harness. The agent shows you the scenario list first.
+  0.4  The agent checks each recording matches its scenario and what we want. Approved
        recordings become the regression goldens (7.1, replay layer).
 
- PHASE 2  THE NEW BRAIN INTERFACE
+ PHASE 1  THE NEW BRAIN INTERFACE
  ─────────────────────────────────────────────────────────────────────────────────────────
-  2.1  `brain/core/` skeleton, just enough to run tests against: events, effects, `step()`, the
+  1.1  `brain/core/` skeleton, just enough to run tests against: events, effects, `step()`, the
        sub-machine protocol, a stub router. Import-guard test (4.2).
-  2.2  You validate the stubs against the design you want. Optionally a dumbed-down throwaway
+  1.2  You validate the stubs against the design you want. Optionally a dumbed-down throwaway
        prototype, so we see how the code reads. It is discarded.
 
- PHASE 3  THE SUITE AS SPECIFICATION
+ PHASE 2  THE SUITE AS SPECIFICATION
  ─────────────────────────────────────────────────────────────────────────────────────────
-  3.1  Write the three unit layers (7.1): routing, state-machine, smoke.
-  3.2  Verification agents read the current code, compare it with what the suite expects, and
+  2.1  Write the three unit layers (7.1): routing, state-machine, smoke.
+  2.2  Verification agents read the current code, compare it with what the suite expects, and
        iterate until we accept the suite as a full spec of current behaviour.
-  3.3  Behaviour we choose to lose goes in a register (7.2). A Product Owner agent reviews it.
+  2.3  Behaviour we choose to lose goes in a register (7.2). A Product Owner agent reviews it.
+
+ PHASE 3  DELETE, the first implementation step            (DELETE, 4.10)
+ ─────────────────────────────────────────────────────────────────────────────────────────
+  3.1  Remove dead code: the 7 session fields with no hits, and whatever else an
+       all-aliases scan finds unreferenced. One commit per deletion, so each reverts alone.
+       Gates (4.10): all-alias scan, import guard, dry-delete (replace with something that
+       raises), and the real goldens from Phase 0. It goes first among the implementation
+       steps because it is cheap and because it is a probe: if something marked unused was in
+       fact used, we learn it now. A replay diff means: revert that deletion.
 
  PHASE 4  INDEPENDENT WORK, no new brain needed   easy first, replay-checked
  ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1141,7 +1146,7 @@ refer to section 4, and the tests to section 7.
   4.4  Policy functions: approach, runway, altitude, vfr, plan, atis       FORK
   4.5  Config bag: Init/PlanLoaded beside the `brain.x = ...` lines        PARALLEL
   4.6  ArrivalWatch: reads in, decision out, brain applies, cluster by      DECOUPLE
-       cluster (needs the arrival scenarios from Phase 1)
+       cluster (needs the arrival scenarios from Phase 0)
 
  PHASE 5  BUILD THE NEW BRAIN, one sub-machine at a time, in new code, not yet wired in
  ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1188,11 +1193,11 @@ relies on. It does not list individual tests.
  Replay          the old engine, whole,       the outside world,     behaviour at the engine     from Phase 0,
  (e2e)           later the new brain too      replayed from a        edge is the same, or we     every phase
                                               recording              know where it moved
- Routing         the root router only         every sub-machine      an event reaches the right  Phase 3
+ Routing         the root router only         every sub-machine      an event reaches the right  Phase 2
  (unit)                                                              machine and its data flows
- State-machine   one sub-machine alone        all others, no router  its transitions and         Phase 3
+ State-machine   one sub-machine alone        all others, no router  its transitions and         Phase 2
  (unit)                                                              effects, in isolation
- Smoke / e2e     router + the real            only the outside       the whole core hangs        Phase 3
+ Smoke / e2e     router + the real            only the outside       the whole core hangs        Phase 2
  (unit, thin)    sub-machines together                               together
  Differential    a FORKed function next to    nothing                same answer as the          Phase 4
                  its original                                        original, same input
@@ -1209,7 +1214,7 @@ REWRITE and PARALLEL (4.5, 4.9) safe enough to attempt. It compares the transmis
 produces, so a change in wording shows up as a diff to review, not necessarily as a bug. Its limits
 are in docs/REPLAY_FORMAT.md ("Verified / not verified"): it has only run on synthetic data so far,
 never against real SimConnect, and callbacks from SimConnect into the engine are not replayed. Real
-recordings (Phase 1.3) are what make it count.
+recordings (Phase 0.3) are what make it count.
 
 ### 7.2 The suite is the specification
 
