@@ -35,6 +35,7 @@ _real_time = _time.time
 class Recorder:
     def __init__(self, stream, header: dict | None = None, *,
                  serialize: bool = True, flag_ambient: bool = False,
+                 sync_flush: bool = False,
                  mono: Callable[[], float] = _real_monotonic,
                  wall: Callable[[], float] = _real_time):
         self._mono = mono
@@ -44,7 +45,7 @@ class Recorder:
         head = make_header(wall_start=self._wall0, mono_start=self._mono0,
                            serialize=bool(serialize), **(header or {}))
         self.header = head
-        self._writer = Writer(stream, head)
+        self._writer = Writer(stream, head, sync_flush=sync_flush)
         self._lock = threading.Lock()
         self.unit_lock = threading.RLock()
         self.serialize = serialize

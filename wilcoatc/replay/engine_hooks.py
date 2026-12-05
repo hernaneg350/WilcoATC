@@ -48,7 +48,7 @@ from . import boundary as B
 from . import clock as C
 from . import core, seeding
 from .codec import decode, encode
-from .fileformat import Recording, read_file
+from .fileformat import Recording, open_for_write, read_file
 from .recorder import Recorder
 
 # ---------------------------------------------------------------------------
@@ -1162,8 +1162,9 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
                     wall=None, extra=None) -> Recorder:
     """Called once the engine exists. ``out`` is a path or a text stream."""
     seed = seeding.force_seed(None, seed)
-    stream = open(out, "w", encoding="utf-8", newline="\n", buffering=1) \
+    stream = open_for_write(out) \
         if isinstance(out, (str, os.PathLike)) else out
+    gz = isinstance(out, (str, os.PathLike)) and str(out).lower().endswith(".gz")
     kw = {}
     if mono:
         kw["mono"] = mono
@@ -1171,7 +1172,7 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
         kw["wall"] = wall
     rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,
                                        extra=extra), serialize=serialize,
-                   flag_ambient=True, **kw)
+                   flag_ambient=True, sync_flush=gz, **kw)
     H.rec = rec
     H.mode = "record"
     _recording["started"] = True

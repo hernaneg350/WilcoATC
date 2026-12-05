@@ -21,7 +21,7 @@ import os
 import sys
 
 from . import normalise as N
-from .fileformat import FormatError, read_file
+from .fileformat import FormatError, open_text, read_file
 
 
 def _reexec_if_needed(argv) -> None:
@@ -33,8 +33,11 @@ def _reexec_if_needed(argv) -> None:
 
 
 def _load_normalised(path, keep_time):
-    with open(path, "rb") as fh:
-        first = fh.readline()
+    try:
+        with open_text(path) as fh:
+            first = fh.readline().encode("utf-8")
+    except (EOFError, OSError, ValueError):
+        first = b""      # unreadable start: read_file reports it properly
     if b'"type":"golden"' in first.replace(b" ", b""):
         return N.read_golden(path)[1]
     return N.normalise(read_file(path), keep_time=keep_time)
@@ -64,7 +67,8 @@ def main(argv=None) -> int:
         if a.cmd == "validate":
             rec = read_file(a.file)
             print(f"ok: {len(rec.items)} items, "
-                  f"{'complete' if rec.complete else 'NO FOOTER (truncated?)'}")
+                  f"{'complete' if rec.complete else 'NO FOOTER (truncated?)'}"
+                  + (f" [{rec.note}]" if rec.note else ""))
             return 0 if rec.complete else 2
         if a.cmd == "inspect":
             rec = read_file(a.file)
