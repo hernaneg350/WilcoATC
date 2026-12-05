@@ -255,3 +255,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Method: patched `Cursor.answer` to log every question, replayed S0 twice, diffed. Before: the two logs agree up to the first invented aircraft (seq 10307) and differ there (`SWA4960` vs `ACA360`, recording `SWA3423`).
 - Cause: `_install_randomness` / `install_hash_shim` patch only modules already imported; on the command line replay had imported none of the engine, so the seeded `Random` and the stable hash never applied (the recording had them). Fix: `seeding._loaded`. After: the two logs are identical (7,272 questions) and replay passes 10307.
 - Next divergence (same in both runs, seq 10346): an `amb`-started worker. Logged as HI-31, not fixed. S0 does NOT replay to the end. Python 3.12 vs 3.13 not tested (no 3.12 here).
+
+### [HARNESS] HI-25 Windows re-exec: child process with a bounded wait (2026-12-06)
+- Authorised by the user ("Yes") after the subagent's first version was blocked by the permission classifier. That version's parent swallowed Ctrl+C in an unbounded loop; this one cannot be left unstoppable (first Ctrl+C: wait 10 s, second or timeout: terminate then kill).
+- `wilcoatc/replay/cli.py` (`_run_child`, `_reexec_if_needed`); POSIX path unchanged. Tests `tests/test_replay_reexec.py`. UNVERIFIED on real Windows.
+

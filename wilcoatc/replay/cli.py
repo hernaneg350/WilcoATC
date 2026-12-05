@@ -18,19 +18,69 @@ from __future__ import annotations
 import argparse
 import collections
 import os
+import subprocess
 import sys
+import time
 
 from . import normalise as N
 from .fileformat import (FormatError, effective_source, open_text,
                          read_file)
 
 
-def _reexec_if_needed(argv) -> None:
+#: how long the parent waits for its child to close the recording after the
+#: first Ctrl+C, and then for it to die after terminate() (HI-25)
+CHILD_GRACE_S = 10.0
+CHILD_KILL_S = 5.0
+
+
+def _run_child(cmd, env, *, popen=None, grace=CHILD_GRACE_S,
+               kill_wait=CHILD_KILL_S, err=None) -> int:
+    """Run ``cmd`` as a child on the same console and return its exit code.
+
+    The console sends Ctrl+C to the child too, so it stops the recorder and
+    writes the footer itself; the parent only has to outlive it. It waits at
+    most ``grace`` seconds after the first Ctrl+C. A second Ctrl+C, or the
+    timeout, stops the child (terminate, then kill) and returns 130: a child
+    that hangs can never leave the parent unstoppable."""
+    err = err or sys.stderr
+    child = (popen or subprocess.Popen)(cmd, env=env)
+    deadline = None
+    while True:
+        try:
+            left = None if deadline is None else max(0.0, deadline - time.monotonic())
+            return child.wait(timeout=left)
+        except KeyboardInterrupt:
+            if deadline is not None:
+                break                                # second Ctrl+C: force
+            deadline = time.monotonic() + grace
+            print(f"stopping: waiting up to {grace:.0f} s for the recorder to "
+                  "close its file (Ctrl+C again to force)", file=err)
+        except subprocess.TimeoutExpired:
+            break
+    child.terminate()
+    try:
+        child.wait(timeout=kill_wait)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        child.kill()
+        child.wait()
+    print("the recorder did not stop in time and was terminated; the "
+          "recording may have no footer", file=err)
+    return 130
+
+
+def _reexec_if_needed(argv):
+    """Pin ``PYTHONHASHSEED=0`` by running the same command again.
+
+    POSIX: ``os.execve`` replaces the process and never returns. Windows has
+    no true ``execve`` (it segfaulted there, HI-25), so a child process runs
+    the command and its exit code is returned. None: nothing to do."""
     if os.environ.get("PYTHONHASHSEED") == "0" or "--no-reexec" in argv:
-        return
+        return None
     env = dict(os.environ, PYTHONHASHSEED="0")
-    os.execve(sys.executable, [sys.executable, "-m", "wilcoatc.replay"]
-              + list(argv), env)
+    cmd = [sys.executable, "-m", "wilcoatc.replay"] + list(argv)
+    if sys.platform == "win32":
+        return _run_child(cmd, env)
+    os.execve(sys.executable, cmd, env)
 
 
 def _load_normalised(path, keep_time):
@@ -106,7 +156,9 @@ def main(argv=None) -> int:
             print(f"{a.cmd}: the engine layer is not available here ({exc})",
                   file=sys.stderr)
             return 3
-        _reexec_if_needed(argv)
+        code = _reexec_if_needed(argv)
+        if code is not None:
+            return code
         return engine_hooks.main(a.cmd, a.rest, serialize=not a.no_serialize)
     except FormatError as exc:
         print(f"format error: {exc}", file=sys.stderr)
