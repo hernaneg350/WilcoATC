@@ -80,6 +80,14 @@ Source: `docs/scenarios/SCENARIOS.md` section 8. None of these changes a step be
 
 ## Steps
 
-### P0.2 Scenario suite: in progress
-`docs/scenarios/SCENARIOS.md` and `RECORDING_GUIDE.md` written by the Scenario agent, being revised for the decisions
-above. Not committed. Baseline: `.venv/bin/python -m unittest discover -s tests -t .` gives 72 tests, OK, 0 skipped.
+### P0.2 Scenario suite: written, pre-recording (commits 629fcb4, 1915970)
+Suite revised by the user in a worktree (`scenarios-fork-a`), then fast-forwarded into `brain-migration` and the
+worktree removed (2026-12-05). Baseline: `.venv/bin/python -m unittest discover -s tests -t .` gives 72 tests, OK, 0 skipped.
+Decisions (user, 2026-12-05, after the summary round):
+- The recording commit must include our latest harness changes. After any harness fix (OPEN-1, HI-05, HI-12...) the
+  commit named in `RECORDING_GUIDE.md` section 1 is updated; recordings made earlier are re-evaluated then.
+- File transfer from the Windows machine is the user's concern; not tracked here.
+- Open items OPEN-6 (freq output, SimBrief C172 profile, which airliner) are settled inside Scenario 0.
+- C172 speeds (105/110 kt) are fine: slow pattern below 160 kt (`vectors.py:50`, `arrival.py:721,765`). Only W4 gets a
+  speed instruction (210/160 kt, `arrival.py:873-920`) that a C172 cannot follow; the pilot reads it back and flies what it can.
+- Plan discrepancies 2 to 5 and the "never assigned" half of 7 stay unverified; H4 ordering (2) is verified before W2.
