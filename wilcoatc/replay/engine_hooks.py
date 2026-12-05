@@ -113,9 +113,12 @@ DEVICES: dict[str, tuple[str, ...]] = {
 }
 
 #: Instance attributes that hold an alias of an engine boundary object made in
-#: ``Engine.__init__`` (engine.py:349 is the only one found). Re-pointed after
-#: wrapping so calls through the alias are recorded/served too.
-ALIASES = (("brain", "ground", "gsx"), ("crew", "cabin", "cabin"))
+#: ``Engine.__init__``: ``brain.ground`` is ``engine.gsx`` (engine.py:349) and
+#: ``crew.player`` is ``engine.cabin`` (engine.py:262; crew.py:323). Re-pointed
+#: after wrapping so calls through the alias are recorded/served too. This
+#: list is the known set; :func:`_repoint_aliases` also finds any other by
+#: identity (HI-11), so a new alias cannot silently bypass a proxy.
+ALIASES = (("brain", "ground", "gsx"), ("crew", "player", "cabin"))
 
 RANDOM_MODULES = ("wilcoatc.atc.centre_traffic", "wilcoatc.atc.traffic",
                   "wilcoatc.atc.handling")
@@ -509,6 +512,7 @@ def run_worker(item, cursor):
 
 
 def wrap_record_boundaries(engine, rec):
+    swapped: dict[int, Any] = {}
     for attr, (queries, commands) in BOUNDARIES.items():
         real = getattr(engine, attr, None)
         if real is None:
@@ -518,13 +522,17 @@ def wrap_record_boundaries(engine, rec):
             method = getattr(real, name, None)
             if callable(method):
                 setattr(real, name, _guarded(method))
-        setattr(engine, attr, B.BoundaryProxy(real, attr, rec, queries=q,
-                                              commands=c, props=p))
+        proxy = B.BoundaryProxy(real, attr, rec, queries=q, commands=c,
+                                props=p)
+        swapped[id(real)] = proxy
+        setattr(engine, attr, proxy)
     for attr, props in DEVICES.items():
         real = getattr(engine, attr, None)
         if real is not None:
-            setattr(engine, attr, B.BoundaryProxy(real, attr, rec, props=props))
-    _fix_aliases(engine)
+            proxy = B.BoundaryProxy(real, attr, rec, props=props)
+            swapped[id(real)] = proxy
+            setattr(engine, attr, proxy)
+    _fix_aliases(engine, swapped)
 
     understanding = getattr(engine, "understanding", None)
     provider = getattr(understanding, "provider", None)
@@ -546,11 +554,82 @@ def wrap_record_boundaries(engine, rec):
     recog.transcribe = transcribe
 
 
-def _fix_aliases(engine):
+def _fix_aliases(engine, swapped=None):
     for holder, attr, source in ALIASES:
         obj = getattr(engine, holder, None)
         if obj is not None and hasattr(obj, attr):
             setattr(obj, attr, getattr(engine, source))
+    if swapped:
+        _repoint_aliases(engine, swapped)
+
+
+def _repoint_aliases(engine, swapped, depth: int = 3) -> list[str]:
+    """Find every other holder of a replaced object, by identity, and point it
+    at the replacement (HI-11). ``swapped`` maps ``id(original)`` to the
+    proxy or stub that took its place on the engine.
+
+    Looks in the instance attributes of the engine and of the wilcoatc objects
+    reachable from it (``depth`` levels), including one level of list, tuple
+    and dict values, and bound methods of an original. Closures and
+    ``functools.partial`` objects are not looked into; the engine uses none
+    for these objects (its lambdas read ``self.<name>`` when called).
+    Returns the places it changed, for the tests."""
+    changed: list[str] = []
+    skip = {id(v) for v in swapped.values()}
+    seen = {id(engine)}
+    stack = [(engine, "engine", 0)]
+    while stack:
+        obj, path, level = stack.pop()
+        try:
+            members = list(vars(obj).items())
+        except TypeError:
+            continue
+        for key, value in members:
+            where = f"{path}.{key}"
+            new = swapped.get(id(value))
+            if new is not None:
+                if obj is engine and getattr(engine, key, None) is new:
+                    continue
+                try:
+                    setattr(obj, key, new)
+                    changed.append(where)
+                except Exception:
+                    pass
+                continue
+            owner = getattr(value, "__self__", None)
+            if owner is not None and id(owner) in swapped \
+                    and inspect.ismethod(value):
+                try:
+                    setattr(obj, key, getattr(swapped[id(owner)],
+                                              value.__name__))
+                    changed.append(where)
+                except Exception:
+                    pass
+                continue
+            if isinstance(value, (list, tuple)) and level < depth:
+                if any(id(x) in swapped for x in value):
+                    fixed = [swapped.get(id(x), x) for x in value]
+                    try:
+                        setattr(obj, key, type(value)(fixed))
+                        changed.append(where + "[]")
+                    except Exception:
+                        pass
+                continue
+            if isinstance(value, dict) and level < depth:
+                for k2, x in list(value.items()):
+                    if id(x) in swapped:
+                        value[k2] = swapped[id(x)]
+                        changed.append(f"{where}[{k2!r}]")
+                continue
+            if (level < depth and id(value) not in seen
+                    and id(value) not in skip
+                    and (type(value).__module__ or "").startswith("wilcoatc.")
+                    and not (type(value).__module__ or "").startswith(
+                        "wilcoatc.replay")
+                    and not isinstance(value, type)):
+                seen.add(id(value))
+                stack.append((value, where, level + 1))
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -909,14 +988,17 @@ def build_headless_engine(config, navdb, *, cursor=None, header=None,
 
 
 def wrap_replay_boundaries(engine, cursor, out):
+    swapped: dict[int, Any] = {}
     for attr, (queries, commands) in BOUNDARIES.items():
         real = getattr(engine, attr, None)
         if real is None:
             continue
         q, c, p = _members(real, queries, commands)
-        setattr(engine, attr, B.BoundaryStub(attr, cursor, out, queries=q,
-                                             commands=c, props=p, target=real))
-    _fix_aliases(engine)
+        stub = B.BoundaryStub(attr, cursor, out, queries=q, commands=c,
+                              props=p, target=real)
+        swapped[id(real)] = stub
+        setattr(engine, attr, stub)
+    _fix_aliases(engine, swapped)
 
 
 # ---------------------------------------------------------------------------

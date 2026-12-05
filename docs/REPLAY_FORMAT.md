@@ -86,7 +86,8 @@ rounded to 3 places).
 5. proxies replace `engine.facilities, simground, simapproaches, simrunways,
    simtraffic, simvehicles, simdoors, simsystems, servicepoints, simwatch, gsx,
    online, weather_provider, player, cabin, microphone`, the LLM provider and
-   `recognizer.transcribe`; `brain.ground` and `crew.cabin` are re-pointed;
+   `recognizer.transcribe`; `brain.ground` and `crew.player` are re-pointed, and any other holder of a
+   replaced object that is reachable from the engine is found by identity and re-pointed too;
 6. class-level wrappers on Engine (speak, emit, handle_text,
    _handle_transmission, _one_tick, stop, the entry points, `__init__`),
    `RadioLog.write` (only for `logs.RADIO`), and SimConnectSource/ManualSource
@@ -163,8 +164,10 @@ NOT verified, and known gaps:
 * Commands whose real implementation calls back into the engine (for example
   `simtraffic.sync` firing `on_swapped`) are stubbed in replay, so that
   callback's effect on engine state is not reproduced.
-* Aliases of a boundary object held elsewhere are re-pointed only for the two
-  known (`brain.ground`, `crew.cabin`); others would bypass the proxy.
+* Aliases of a boundary object are re-pointed by an identity scan of the
+  engine and the wilcoatc objects reachable from it (3 levels, one level of
+  list/tuple/dict values, bound methods). A reference held inside a closure or
+  a `functools.partial` is not found; the engine has none for these objects.
 * `--no-serialize` recordings are flagged but strict replay of one is not
   promised (a worker's items can interleave with a tick's answers).
 * The scenario never turns on LLM, online weather, ADS-B, VATSIM, or invented

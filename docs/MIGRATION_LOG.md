@@ -91,3 +91,13 @@ Decisions (user, 2026-12-05, after the summary round):
 - C172 speeds (105/110 kt) are fine: slow pattern below 160 kt (`vectors.py:50`, `arrival.py:721,765`). Only W4 gets a
   speed instruction (210/160 kt, `arrival.py:873-920`) that a C172 cannot follow; the pilot reads it back and flies what it can.
 - Plan discrepancies 2 to 5 and the "never assigned" half of 7 stay unverified; H4 ordering (2) is verified before W2.
+
+### [HARNESS] HI-11 aliases of boundary objects
+Harness only (`wilcoatc/replay/engine_hooks.py`, `tests/test_replay_hardening.py`, docs). Found by scanning a built engine for
+attributes that are one of the boundary objects: two exist, `brain.ground` (handled) and `crew.player` (the cabin player,
+`crew.py:323`). The old `ALIASES` entry `("crew", "cabin", "cabin")` named an attribute that does not exist, so it did nothing and
+every `crew.player.busy` read (`crew.py:1128,1651,2338,2540`) went to the real device unrecorded while replay's fake served a
+different answer. Now `ALIASES` is corrected and `_repoint_aliases` finds any holder by identity (engine plus wilcoatc objects
+below it, 3 levels, list/tuple/dict values, bound methods).
+Run: `.venv/bin/python -m unittest discover -s tests -t .` gives 76 tests OK (72 baseline + 4 new; 3 of the 4 fail on the old
+code). The synthetic golden is unchanged (the scenario never reads the cabin). Not verified: real `CabinPlayer` on Windows.
