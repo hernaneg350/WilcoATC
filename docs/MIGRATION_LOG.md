@@ -20,7 +20,7 @@ Read this first when resuming.
     (the config goes in the header once, `engine_hooks.py:591`);
   - panel actions that are not entry points (`spawn_on_runway` `engine.py:2178`, `use_gsx_vehicles` `:2200`,
     debug triggers `:2213`+): do not use them during a recording.
-- **OPEN-3 (harness audit, 2026-12-05; candidates for the same harness extension, only OPEN-3a is shown to matter):**
+- **OPEN-3 (3a, 3b, 3c, 3d, 3f handled by the HI-05/06/08/10/01 harness commits below; harness audit, 2026-12-05; candidates for the same harness extension, only OPEN-3a is shown to matter):**
   `BOUNDARIES` / `ENTRY_POINTS` / `DEVICES` are at `engine_hooks.py:60-122`. Compared with what `Engine.__init__`
   builds (`engine.py:194-563`):
   - **3a (verified) `Engine.start` is never run by replay**, so `RunwayCache(data_root()/"airports")` (`engine.py:3773`)
@@ -142,3 +142,16 @@ start-up" would itself have shown a diff. Now `load_flight_plan` is an entry poi
 New: an outermost entry point that raises (a failed fetch) leaves an `entry_exc` out item and replay re-creates it.
 The worker path (`load_on_start`, `engine.py:924`) depends on `Engine.start` being replayed: finished in the HI-05 commit.
 Run: unittest discover gives 83 tests OK (82 + 1). Golden unchanged. Unverified: the real network fetch.
+
+### [HARNESS] HI-05 + HI-10 + HI-15 (worker) Engine.start is replayed; the machine reads are recorded
+Harness only. Reading `Engine.start` (`engine.py:1157`) showed the gap is bigger than the stale cache: the real app always calls
+`start()` (`cli.py:1466`), which calls `_use_runway_cache`, `attach_simulator`, `load_plan_on_start`, `start_live_feed`,
+`_start_ptt` and starts the situation thread, none of it inside a unit. Consequences on the old harness: the cache changed
+`navdb.runways()` in the live run only; `start()`'s boundary calls were items outside any unit; the SimBrief worker was recorded but
+nothing in replay started it. Now `start` is an entry point and replay runs the real method with the machine-touching parts faked or
+served (list in REPLAY_FORMAT). Recorded boundaries added: `runway_cache.load/save`, `lvars.open_bridge`, `fsltl.load_installed` and
+`has_livery`. Header field `user_files` (HI-10) and a replay warning. RECORDING_GUIDE step 2 changed (no cache deletion; check for
+override files) and its SimBrief/.pln/risk notes.
+Run: unittest discover gives 87 tests OK (83 + 4); the start test fails when `start` is not an entry point. Golden unchanged.
+Unverified (Windows only): real PTT, the LVAR bridge, FSLTL, the SimConnect attach inside `start`, that holding the unit lock for the whole
+of `start()` cannot deadlock against a real device thread (read: none of `start`'s callees waits on a unit).

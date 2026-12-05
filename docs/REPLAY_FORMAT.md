@@ -62,6 +62,16 @@ Shapes added by the engine layer:
   replay (which answers the call from the recording and never runs it) does
   not produce one. Example: `gsx.start_pushback` calls `source.pushback`.
 
+Replay of `start` (new): `Engine.start` is an entry point. Replay runs the real
+method, with these replaced for the duration of the run: `SimConnectSource`
+(fake: `connect`/`close` answered from the recorded `sim_write`, frames from the
+recorded `state` items), `PushToTalk`/`JoystickPushToTalk` (inert), the ADS-B
+feed thread's `start` (inert), `groundvehicles.enumerate_simobjects` (empty),
+`lvars.open_bridge` and `fsltl.load_installed` (served from `feed lvars/open_bridge`,
+`feed fsltl/load_installed` and `feed fsltl/has_livery`), and the runway cache
+(`feed runway_cache/load`, `cmd runway_cache/save`). Header gains `user_files`
+(override files present in the data root, with sha256; optional).
+
 ## Ordering and causality
 One leaf lock + counter orders every item (`recorder.py`). With
 serialization on (default) an RLock makes each unit atomic, so capture order
@@ -99,7 +109,11 @@ rounded to 3 places).
    `RadioLog.write` (only for `logs.RADIO`), `integrations.fixes.SimFixes` (record: wrapped; replay: served),
    and in replay `engine.SimConnectSource` (a fake: replay never reaches a simulator), and SimConnectSource/ManualSource
    (read, read_now, set_com, swap_com, set_squawk, pushback, connect, close);
-7. CLI replay re-execs with PYTHONHASHSEED=0 (`--no-reexec` disables).
+7. `Engine.start` is a unit and `Engine._use_runway_cache` is wrapped (record) so the
+   runway cache is a boundary; `integrations.simbrief.fetch`, `integrations.fixes.SimFixes`,
+   `integrations.lvars.open_bridge` and `integrations.fsltl.load_installed` are wrapped (record) and
+   served (replay);
+8. CLI replay re-execs with PYTHONHASHSEED=0 (`--no-reexec` disables).
 All are removed again by the undo function; with the recorder off none is
 installed and nothing imports the package.
 

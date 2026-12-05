@@ -326,5 +326,166 @@ class SimBriefHI15(unittest.TestCase):
         self.assertEqual(N.normalise(run), N.normalise(rec))
 
 
+@need_engine
+class StartHI05HI15(unittest.TestCase):
+    """HI-05: Engine.start (the on-disk runway cache, engine.py:3773) and
+    HI-15 (the SimBrief worker it starts, engine.py:924) are outside what a
+    replay re-ran. The real app always calls start()."""
+
+    def setUp(self):
+        from wilcoatc.engine import Engine
+        from wilcoatc.integrations import simbrief
+        self.Engine, self.simbrief = Engine, simbrief
+        self.orig_loop = Engine._situation_loop
+        self.orig_fetch = simbrief.fetch
+
+        def loop(self):                 # no real-time thread in a test
+            return None
+        loop.__qualname__ = "Engine._situation_loop"
+        Engine._situation_loop = loop
+        self.addCleanup(setattr, Engine, "_situation_loop", self.orig_loop)
+        self.addCleanup(setattr, simbrief, "fetch", self.orig_fetch)
+
+    def config(self):
+        cfg = scenario.scenario_config()
+        cfg.ptt.mode = "none"
+        cfg.simbrief.load_on_start = True
+        cfg.simbrief.username = "pilot1"
+        return cfg
+
+    def test_start_replays_with_the_cache_and_the_simbrief_worker(self):
+        from dataclasses import replace
+        from wilcoatc.navdata.runway_cache import RunwayCache
+        from wilcoatc.paths import data_root
+        calls = []
+
+        def fake(user, *a, **k):
+            calls.append(user)
+            from wilcoatc.integrations.simbrief import Ofp
+            return Ofp(callsign="DAL123", aircraft_type="B738",
+                       origin="KTST", destination="KDST",
+                       cruise_altitude_ft=24000)
+        self.simbrief.fetch = fake
+
+        def prepare(engine):
+            # What an earlier session with the simulator left on disk.
+            rws = [replace(r, he_ident="27") for r in
+                   engine.navdb.db_runways("KTST")]
+            RunwayCache(data_root() / "airports").save("KTST", rws)
+
+        def flow(d):
+            prelude_state(d)
+            d.e.start(connect_sim=False)
+            d.e._plan_thread.join(10)
+            d.tick(3)
+            d.say(CALL)
+
+        rec, db = scenario.record(None, script_fn=flow, prepare=prepare,
+                                  config=self.config())
+        self.assertEqual(calls, ["pilot1"])
+        names = [i["name"] for i in rec.items if i["kind"] == "unit_begin"]
+        self.assertIn("start", names)
+        self.assertIn("worker:WilcoATC-simbrief", names)
+        loads = [i for i in rec.items if i["kind"] == "feed"
+                 and i.get("o") == "runway_cache" and i["m"] == "load"]
+        self.assertTrue(loads)
+        self.assertTrue(any(i["result"] for i in loads),
+                        "the cached runways were read by the engine")
+        self.simbrief.fetch = lambda *a, **k: self.fail("network reached")
+        rp = EH.Replayer(rec, EH.prepare_data_dir(db))
+        run = rp.run()
+        self.assertEqual(N.normalise(run), N.normalise(rec))
+        self.assertEqual(rp.engine.navdb.runway_source("KTST"), "cache")
+        # The replay's data root has no airports/ folder at all.
+        self.assertFalse((data_root() / "airports").exists())
+
+
+@need_engine
+class MachineReadsHI10(unittest.TestCase):
+    """The LVAR bridge and FSLTL's table are read from the machine inside
+    Engine.start/attach_simulator; both are recorded and served in replay."""
+
+    def tearDown(self):
+        EH.H.rec = None
+        EH.H.uninstall()
+
+    def test_bridge_and_fsltl_round_trip(self):
+        from wilcoatc.integrations import fsltl, lvars
+
+        class Bridge:
+            available, name = True, "FakeBridge"
+
+        class Table:
+            source, airlines = "rules.json", 12
+
+            def has_livery(self, airline, type_code):
+                return airline == "DAL"
+
+            def __len__(self):
+                return 3
+
+            def __bool__(self):
+                return True
+
+        saved = (lvars.open_bridge, fsltl.load_installed)
+        lvars.open_bridge = lambda *a, **k: Bridge()
+        fsltl.load_installed = lambda *a, **k: Table()
+        try:
+            out = io.StringIO()
+            rec = Recorder(out)
+            EH.H.rec = rec
+            EH.install_start_record()
+            b = lvars.open_bridge("auto", "", object())
+            t = fsltl.load_installed(None, "")
+            self.assertEqual((b.name, t.has_livery("DAL", "B738"),
+                              t.has_livery("XXX", "B738")),
+                             ("FakeBridge", True, False))
+            self.assertEqual(t.airlines, 12)
+            items = items_of(rec, out)
+            EH.H.uninstall()
+            EH.H.rec = None
+            cur = core.Cursor(items)
+            EH.install_start_replay(cur, Recorder(io.StringIO()))
+            b2 = lvars.open_bridge("auto", "", None)
+            t2 = fsltl.load_installed(None, "")
+            self.assertEqual((b2.available, b2.name), (True, "FakeBridge"))
+            self.assertEqual((t2.has_livery("DAL", "B738"),
+                              t2.has_livery("XXX", "B738"), t2.airlines,
+                              len(t2)), (True, False, 12, 3))
+            self.assertTrue(cur.done())
+        finally:
+            EH.H.uninstall()
+            lvars.open_bridge, fsltl.load_installed = saved
+
+
+@need_engine
+class UserFilesHI10(unittest.TestCase):
+    def test_manifest_lists_override_files_and_nothing_else(self):
+        root = Path(tempfile.mkdtemp(prefix="wilcoatc-uf-"))
+        self.assertEqual(EH.user_files(root), {})
+        (root / "data" / "navdata").mkdir(parents=True)
+        (root / "data" / "navdata" / "taxiway_words.csv").write_text("x")
+        (root / "data" / "navdata" / "nav.sqlite").write_text("db")
+        (root / "checklists").mkdir()
+        (root / "checklists" / "a320.yaml").write_text("y")
+        (root / "adsb_cache.json").write_text("{}")
+        found = EH.user_files(root)
+        self.assertEqual(sorted(found), ["checklists/a320.yaml",
+                                         "data/navdata/taxiway_words.csv"])
+        self.assertEqual(len(found["checklists/a320.yaml"]), 64)
+
+    def test_the_header_carries_it(self):
+        rec, _ = scenario.record(None)
+        self.assertEqual(rec.header["user_files"], {})
+
+
+def prelude_state(d):
+    d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
+            altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,
+            engines_running=False, type_code="B738", callsign="DAL123",
+            battery_master=True, avionics_master=True, heading_true=90.0,
+            heading_magnetic=90.0, parking_brake=True, source="simconnect")
+
+
 if __name__ == "__main__":
     unittest.main()

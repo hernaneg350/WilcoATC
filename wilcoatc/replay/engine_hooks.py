@@ -57,7 +57,7 @@ from .recorder import Recorder
 
 #: Public Engine methods that something outside the tick/pilot path calls
 #: (the panel, the CLI, tests). Wrapped as drivers when outermost.
-ENTRY_POINTS = ("play_atis", "set_radio", "swap_radio", "set_squawk",
+ENTRY_POINTS = ("start", "play_atis", "set_radio", "swap_radio", "set_squawk",
                 "begin_session", "apply_flight_plan", "load_flight_plan",
                 "use_route",
                 "load_route_text", "first_officer_transmits", "tune",
@@ -758,6 +758,180 @@ def install_simbrief_replay(cursor):
     H.patch(simbrief, "fetch", fetch)
 
 
+class _FakePtt:
+    """Replay's push-to-talk: no keyboard hook, no joystick thread. The
+    presses themselves arrive as recorded units (``handle_transmission``)."""
+    controller = None
+
+    def __init__(self, *a, **k):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+class _RecordedLiveries:
+    """FSLTL's table as the engine holds it (``traffic.has_livery`` is its
+    bound method, engine.py:1063): the answers decide which aircraft the
+    invented traffic is. ``has_livery`` is recorded, the rest is forwarded."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def has_livery(self, airline, type_code):
+        found = self._real.has_livery(airline, type_code)
+        rec = H.rec
+        if rec is not None and not _quiet():
+            rec.emit("in", "feed", o="fsltl", m="has_livery",
+                     args=[airline, type_code], result=found)
+        return found
+
+    def __len__(self):
+        return len(self._real)
+
+    def __bool__(self):
+        return bool(self._real)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class _ReplayLiveries:
+    def __init__(self, info, cursor):
+        self._cur = cursor
+        self.source, self.airlines = info["source"], info["airlines"]
+        self._n = info["n"]
+
+    def has_livery(self, airline, type_code):
+        return decode(self._cur.answer("feed", o="fsltl", m="has_livery",
+                                       args=[airline, type_code])["result"])
+
+    def __len__(self):
+        return self._n
+
+
+class _ReplayBridge:
+    """What ``open_bridge`` gave in the recording, as far as the engine looks
+    (engine.py:1141-1157); its repr is the recorded one, because the bridge is
+    an argument of ``gsx.attach`` and the argument is compared."""
+
+    def __init__(self, info):
+        self.available, self.name = bool(info["available"]), info["name"]
+        self._repr = info["repr"]
+
+    def __repr__(self):
+        return self._repr
+
+
+def install_start_record():
+    """The pieces of ``Engine.start`` / ``attach_simulator`` that read the
+    machine rather than the simulator: the LVAR bridge, FSLTL's table on
+    disk, the runway cache on disk (HI-05, HI-10)."""
+    from ..engine import Engine
+    from ..integrations import fsltl, lvars
+
+    real_bridge = lvars.open_bridge
+
+    @functools.wraps(real_bridge)
+    def open_bridge(kind="auto", path="", simconnect=None, client="WilcoATC"):
+        rec = H.rec
+        if rec is None or _quiet():
+            return real_bridge(kind, path, simconnect, client)
+        with _inside_source():
+            bridge = real_bridge(kind, path, simconnect, client)
+            info = {"available": bool(bridge.available),
+                    "name": str(getattr(bridge, "name", "")),
+                    "repr": repr(bridge)}
+        rec.emit("in", "feed", o="lvars", m="open_bridge",
+                 args=[kind, path], result=info)
+        return bridge
+
+    H.patch(lvars, "open_bridge", open_bridge)
+
+    real_load = fsltl.load_installed
+
+    @functools.wraps(real_load)
+    def load_installed(environ=None, override=""):
+        rec = H.rec
+        if rec is None or _quiet():
+            return real_load(environ, override)
+        with _inside_source():
+            found = real_load(environ, override)
+        info = None if not found else {
+            "source": str(found.source), "airlines": found.airlines,
+            "n": len(found)}
+        rec.emit("in", "feed", o="fsltl", m="load_installed",
+                 args=[override], result=info)
+        return _RecordedLiveries(found) if found else found
+
+    H.patch(fsltl, "load_installed", load_installed)
+
+    orig_cache = Engine._use_runway_cache
+
+    @functools.wraps(orig_cache)
+    def use_runway_cache(self):
+        orig_cache(self)
+        rec, real = H.rec, self.runway_cache
+        if rec is None or real is None:
+            return
+        q, c, p = _members(real, ("load", "age_days"), ("save",))
+        proxy = B.BoundaryProxy(real, "runway_cache", rec, queries=q,
+                                commands=c, props=p, quiet=_quiet)
+        self.runway_cache = proxy
+        _repoint_aliases(self, {id(real): proxy})
+
+    H.patch(Engine, "_use_runway_cache", use_runway_cache)
+
+
+def install_start_replay(cursor, out):
+    """Replay runs the real ``Engine.start``; everything in it that touches the
+    machine or the simulator is a fake, or is served from the recording."""
+    from ..engine import Engine
+    from ..integrations import adsb, fsltl, groundvehicles, lvars
+
+    E = sys.modules["wilcoatc.engine"]
+    H.patch(E, "PushToTalk", _FakePtt)
+    H.patch(E, "JoystickPushToTalk", _FakePtt)
+    # ADS-B stays off in recordings (HI-02): never start a feed thread.
+    H.patch(adsb.LiveFeedThread, "start", lambda self: None)
+    # The AI-livery listing is a DLL call on a worker; what it finds only
+    # shapes the models simtraffic picks, which are recorded queries.
+    H.patch(groundvehicles, "enumerate_simobjects", lambda *a, **k: [])
+
+    def open_bridge(kind="auto", path="", simconnect=None, client="WilcoATC"):
+        info = decode(cursor.answer("feed", o="lvars", m="open_bridge",
+                                    args=[kind, path])["result"])
+        return _ReplayBridge(info)
+
+    H.patch(lvars, "open_bridge", open_bridge)
+
+    def load_installed(environ=None, override=""):
+        info = decode(cursor.answer("feed", o="fsltl", m="load_installed",
+                                    args=[override])["result"])
+        return _ReplayLiveries(info, cursor) if info else None
+
+    H.patch(fsltl, "load_installed", load_installed)
+
+    orig_cache = Engine._use_runway_cache
+
+    @functools.wraps(orig_cache)
+    def use_runway_cache(self):
+        orig_cache(self)
+        real = self.runway_cache
+        if real is None:
+            return
+        q, c, p = _members(real, ("load", "age_days"), ("save",))
+        stub = B.BoundaryStub("runway_cache", cursor, out, queries=q,
+                              commands=c, props=p, target=real)
+        self.runway_cache = stub
+        _repoint_aliases(self, {id(real): stub})
+
+    H.patch(Engine, "_use_runway_cache", use_runway_cache)
+
+
 def install_simconnect_replay(cursor, out, header):
     """With ``sim.enabled`` the engine's ticks build a real
     ``SimConnectSource`` and connect it (``attach_simulator``, engine.py:1277,
@@ -790,6 +964,29 @@ def _sha256_file(path) -> str:
         return ""
 
 
+#: Files in the writable data root that the engine reads and that override the
+#: ones that ship with the program (atc/airlines.py:47, atc/taxi.py:327,
+#: atc/checklist_files.py:83). Nothing records their content; a recording made
+#: with any of them present cannot be replayed on a data root without them.
+USER_FILE_GLOBS = ("data/navdata/icao_callsigns.json",
+                   "data/navdata/taxiway_words.csv", "checklists/**/*")
+
+
+def user_files(root=None) -> dict:
+    """relative path -> sha256 of every override file present (HI-10)."""
+    try:
+        from .. import paths
+        base = Path(root) if root else Path(paths.data_root())
+    except Exception:
+        return {}
+    found = {}
+    for pattern in USER_FILE_GLOBS:
+        for path in sorted(base.glob(pattern)):
+            if path.is_file():
+                found[path.relative_to(base).as_posix()] = _sha256_file(path)
+    return found
+
+
 def config_snapshot(config) -> dict:
     data = dataclasses.asdict(config)
     ai = data.get("ai")
@@ -813,6 +1010,7 @@ def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
         "config_sha256": _sha256_file(cfg_path),
         "navdb": {"path": str(path or ""), "sha256": _sha256_file(path)
                   if path else ""},
+        "user_files": user_files(),
         "seed": seed,
         "hash": seeding.hash_status(),
         "hash_unpinned": not seeding.hash_status()["pinned"],
@@ -887,6 +1085,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
     install_source_seam()
     install_fixes_record()
     install_simbrief_record()
+    install_start_record()
     H.patch(sys.modules["wilcoatc.engine"], "threading",
             _ThreadingProxy(make_record_thread()))
     undo_hash = seeding.install_hash_shim()
@@ -1184,6 +1383,7 @@ class Replayer:
         install_observers()
         install_fixes_replay(cursor)
         install_simbrief_replay(cursor)
+        install_start_replay(cursor, rec)
         install_simconnect_replay(cursor, rec, hdr)
         H.patch(sys.modules["wilcoatc.engine"], "threading",
                 _ThreadingProxy(ReplayThread))
@@ -1287,6 +1487,11 @@ def replay_file(path, navdb=None) -> Recording:
     if sha and _sha256_file(src) != sha:
         print("warning: nav database differs from the recorded one "
               "(sha256 mismatch)", file=sys.stderr)
+    extra = rec.header.get("user_files") or {}
+    if extra:
+        print("warning: the recording was made with user files that replay "
+              "does not have, so decisions that read them can differ: "
+              + ", ".join(sorted(extra)), file=sys.stderr)
     dest = prepare_data_dir(src)
     return Replayer(rec, dest).run()
 

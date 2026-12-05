@@ -19,7 +19,7 @@ verify something it says UNVERIFIED. If a step fails, stop and tell me the exact
   item, not the audio (`engine_hooks.py:982` passes `audio=None`); replay uses the recorded transcript.
 * ADS-B off, VATSIM off, LLM off, in every scenario. Never use the panel's traffic buttons during a recording (spawn on runway, GSX vehicles
   toggle, debug triggers): they are not recorded.
-* Routes: SimBrief from the panel AFTER start-up (recorded path `apply_flight_plan`). Never a `.pln`, never SimBrief `load_on_start`.
+* Routes: SimBrief from the panel AFTER start-up (recorded path `load_flight_plan`). A `.pln` and SimBrief `load_on_start` are now replay-safe too (HI-01, HI-15, harness commits after `b340362`), but keep to the panel button unless a scenario says otherwise.
 * W2 and W4 use a seed search (section 6a). G5 is deferred.
 * Aircraft: every scenario except A1 is the MSFS Cessna 172 (IFR-capable) with `flight.profile: general_aviation` and an explicit `flight.callsign`
   (the registration you will say; `N172SP` in the blocks below is a placeholder until it is confirmed, and W2's is chosen by a hash, section 6). A1 is a medium
@@ -73,7 +73,7 @@ Do these in order. The reasons are in the right column.
 | # | Step | Why |
 |---|------|-----|
 | 1 | Run `python -m wilcoatc freq SAEZ` (and `freq SABE` for arrivals) (`cli.py:1807-1823`). It must list the positions the scenario needs. Confirm the controller speaks English. | A scenario on an airport without the data records nothing useful. The data at these fields is UNVERIFIED |
-| 2 | Delete the runway cache: `del %WILCOATC_DATA%\airports\*.json` (or the folder under your data root). | Replay never loads the cache (`Engine.start` is not called in replay, `engine.py:3769-3774`), so a warm cache would make the live run differ from its replay. Starting empty makes them equal. UNVERIFIED that this is enough. |
+| 2 | The runway cache no longer needs deleting: `Engine.start` is now a recorded unit and what the cache returns is recorded (HI-05). Instead check that you have no override files in the data root: `data\navdata\icao_callsigns.json`, `data\navdata\taxiway_words.csv`, anything under `checklists\`. The recording header lists any that exist (`user_files`) and replay warns about them; with none, nothing is lost. | These files override the ones that ship with the program and their content is not recorded (HI-10). |
 | 3 | Only for W2: do a short warm-up run (not recorded) at SAEZ with the simulator connected, so the simulator's frequencies are imported into `nav.sqlite` (`sim.frequencies_from_sim` default true, `config.py:1236`), then run `freq SAEZ` again and compute the callsign (section 6). | The first-call-missed rule hashes the station's frequency as the engine sees it |
 | 4 | Copy `nav.sqlite` to `recordings\<ID>\nav.sqlite` BEFORE starting. This is the pristine copy. | The session may rewrite it (`navdata/localdata.py` `replace_airport`, `docs/REPLAY_FORMAT.md:109-111`). The recording header stores the sha256 of the file at start-up (`engine_hooks.py:593`); replay needs the same bytes. |
 | 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Do not touch Settings in the panel during the run, and do not press any traffic button (spawn on runway, GSX vehicles, debug triggers). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
@@ -186,11 +186,9 @@ python -m wilcoatc.replay record -o recordings\G3\G3.wreplay -- --config recordi
     `/where` shows phase and the owed readback, handy for checking (`cli.py:1556-1557`).
   * `gui --no-browser`: G1, W3, W6 (they need the panel's SimBrief button to load the plan, `web/server.py:987-996`; the typed text box
     is `POST /api/say`, `web/server.py:911-919`). I did not exercise `gui` or `app` under the recorder.
-* The panel's SimBrief button calls `Engine.load_flight_plan`, which fetches on the server thread and then calls the recorded entry
-  point `apply_flight_plan(plan)` with the whole plan in its arguments (`engine.py:882-895,928-968`), so replay does not need the network.
-  A `.pln` file or a typed route is NOT replay-safe (`engine.py:1803-1811` creates a live `SimFixes`): do not use them. This is the logged
-  OPEN-1: `SimFixes` is not recorded by the harness and its answers change the route and so ATC decisions; the harness will be extended later, in
-  its own commit. Never use SimBrief `load_on_start` either: always press the SimBrief button after start-up.
+* The panel's SimBrief button calls `Engine.load_flight_plan` (now a recorded entry point; the fetch's answer, the plan or the error, is a
+  recorded `feed simbrief/fetch`), so replay does not need the network (`engine.py:882-895`). A `.pln` route is replay-safe since HI-01
+  (`SimFixes` answers are recorded as `feed simfixes/resolve`). Keep `simbrief.load_on_start: false` in the base config anyway.
 * Do NOT use these during a recording: Settings, `/flight`, `/state`, the panel's flight form, the traffic debug buttons,
   the GSX vehicles toggle and "spawn on runway" (`engine.py:2178,2200,2213-2232`). They are not recorded, so replay cannot reproduce their effect.
 
@@ -337,11 +335,11 @@ Send, per scenario: the `.wreplay`, `<ID>.yaml`, the pristine `nav.sqlite` (or i
 
 1. The harness has never run against real SimConnect, on Windows, or with a real recogniser/player (`docs/REPLAY_FORMAT.md:149-179`). The
    first recording (Scenario 0's smoke recording) is the test of that; expect to hear from me before you do the rest.
-2. Callbacks from SimConnect into the engine, raw DLL payloads and the live ADS-B thread are evidence only or not recorded at all.
+2. Raw DLL payloads and the live ADS-B thread are evidence only or not recorded at all; callbacks into the engine were assessed (HI-06) and only touch recorded boundary objects.
 3. Recordings with invented traffic (W2, W4) may not replay identically; the replay-twice check tells. The seed search adds an untested risk:
    how often replay diverges with a changed `traffic.seed`.
-4. Anything not in a recorded entry point is lost on replay: config edits, panel buttons for traffic, `.pln` routes (OPEN-1, `SimFixes` is not
-   recorded), SimBrief on start.
+4. Anything not in a recorded entry point is lost on replay: config edits, panel buttons for traffic (HI-03, HI-04). Work done by the panel,
+   push-to-talk or SimConnect threads outside any unit is recorded flagged `amb` and not replayed (`inspect` lists it as ambient).
 5. The "land after" branch (ICAO/UK/DE, daylight only) and SVFR "night" read the REAL clock, not MSFS time (`controller.py:2625-2626`,
    `svfr.py:93-100`; AFIS hours `afis.py:284-297` only matter for the deferred G5). Note the UTC time and whether it is day at Buenos Aires.
 6. Pressing PTT while a typed line is processing is fine (the harness serialises units), but do not run two copies of the program.
