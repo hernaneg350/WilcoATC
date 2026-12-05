@@ -62,6 +62,11 @@ ENTRY_POINTS = ("play_atis", "set_radio", "swap_radio", "set_squawk",
                 "load_route_text", "first_officer_transmits", "tune",
                 "refresh_state")
 
+#: The label of the worker thread ``Engine.end_transmission`` starts for a
+#: spoken call (engine.py:2804). Replay does not run ``end_transmission``; it
+#: delivers this unit as a ``handle_transmission`` call (HI-06).
+TRANSMISSION_WORKER = "Engine._handle_transmission"
+
 #: Thread bodies that loop for the life of the process. They are NOT units
 #: (one would hold the unit lock for ever); their ``_one_tick`` calls are.
 LOOPING_TARGETS = frozenset({"Engine._situation_loop"})
@@ -461,8 +466,19 @@ def make_record_thread():
             rec = H.rec
             if rec is None or self._looping:
                 return super().run()
-            with rec.unit("worker:" + self._label):
+            with rec.unit("worker:" + self._label, **self._unit_fields()):
                 return super().run()
+
+        def _unit_fields(self):
+            # The push-to-talk path (Engine.end_transmission) hands the
+            # captured audio to a thread running _handle_transmission; replay
+            # calls it directly, with what the unit says about the capture.
+            if self._label == TRANSMISSION_WORKER:
+                captured = (self._args[0] if getattr(self, "_args", None)
+                            else None)
+                return {"seconds": getattr(captured, "seconds", None),
+                        "sample_rate": getattr(captured, "sample_rate", None)}
+            return {}
     return RecordThread
 
 
@@ -523,13 +539,14 @@ def wrap_record_boundaries(engine, rec):
             if callable(method):
                 setattr(real, name, _guarded(method))
         proxy = B.BoundaryProxy(real, attr, rec, queries=q, commands=c,
-                                props=p)
+                                props=p, quiet=_quiet)
         swapped[id(real)] = proxy
         setattr(engine, attr, proxy)
     for attr, props in DEVICES.items():
         real = getattr(engine, attr, None)
         if real is not None:
-            proxy = B.BoundaryProxy(real, attr, rec, props=props)
+            proxy = B.BoundaryProxy(real, attr, rec, props=props,
+                                    quiet=_quiet)
             swapped[id(real)] = proxy
             setattr(engine, attr, proxy)
     _fix_aliases(engine, swapped)
@@ -539,7 +556,8 @@ def wrap_record_boundaries(engine, rec):
     if provider is not None:
         q, c, p = _members(provider, ("classify", "available"), ())
         understanding.provider = B.BoundaryProxy(provider, "provider", rec,
-                                                  queries=q, props=p)
+                                                  queries=q, props=p,
+                                                  quiet=_quiet)
 
     recog = engine.recognizer
     real_transcribe = recog.transcribe
@@ -704,7 +722,8 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     if wall:
         kw["wall"] = wall
     rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,
-                                       extra=extra), serialize=serialize, **kw)
+                                       extra=extra), serialize=serialize,
+                   flag_ambient=True, **kw)
     H.rec = rec
     H.mode = "record"
     _recording["started"] = True
@@ -1071,6 +1090,8 @@ class Replayer:
 
         class _Workers(dict):
             def get(self, key, default=None):
+                if key == "worker:" + TRANSMISSION_WORKER:
+                    return handle_transmission
                 if isinstance(key, str) and key.startswith("worker:"):
                     return run_worker
                 return super().get(key, default)

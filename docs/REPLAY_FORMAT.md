@@ -25,7 +25,11 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
   order is seq order; `t`/`tw` are monotonic/wall seconds since start;
   `dir` is `in` (engine receives), `out` (engine emits) or `ctl`.
   `overlap:[unit ids]` marks an item captured while another thread's unit was
-  open (only with `--no-serialize`).
+  open (only with `--no-serialize`). `amb:true` (engine recordings only, new,
+  optional, so older files are unchanged) marks an item emitted by a thread
+  with no unit open (panel, push-to-talk, SimConnect callback). It stays in the
+  file as evidence; replay does not wait for it (inbound) and `normalise`
+  leaves it out of the golden (outbound); `inspect` lists it as ambient.
 * footer: `{"type":"footer","items":N,"sha256":...}`, sha256 over the item
   lines. Missing footer = truncated (readable, reported incomplete).
 * Values are codec-encoded (`codec.py`): `$t` tuple, `$s` set, `$b` bytes hex,
@@ -33,7 +37,9 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
 
 ## Kinds
 in: `unit_begin` (driver: `tick`, `handle_text`, `handle_transmission`,
-`worker:<thread name>`, or an entry point: `begin_session`, `set_radio`, ...),
+`worker:<thread name>` (`worker:Engine._handle_transmission`, the thread
+`end_transmission` starts for a spoken call, is replayed as
+`handle_transmission` and carries `seconds`, `sample_rate`), or an entry point: `begin_session`, `set_radio`, ...),
 `state`, `simvar`, `feed`, `pilot_text`, `stt`, `raw_in`.
 out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`. ctl: `unit_end`.
 
@@ -52,7 +58,7 @@ Shapes added by the engine layer:
   `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}`; `m` starting
   with `@` is a property read (player/cabin/microphone status are these).
 * Anything that happens *inside* a recorded boundary call or source call is
-  part of that call: no separate `tx`/`ui`/`sim_write` is recorded for it, and
+  part of that call: no separate `tx`/`ui`/`sim_write`/`feed`/`cmd` is recorded for it, and
   replay (which answers the call from the recording and never runs it) does
   not produce one. Example: `gsx.start_pushback` calls `source.pushback`.
 
@@ -163,7 +169,14 @@ NOT verified, and known gaps:
   evidence only: a callback from SimConnect into the engine is not replayed.
 * Commands whose real implementation calls back into the engine (for example
   `simtraffic.sync` firing `on_swapped`) are stubbed in replay, so that
-  callback's effect on engine state is not reproduced.
+  callback's effect on engine state is not reproduced. Checked (HI-06): the
+  only engine callbacks, `_model_swapped` and `_model_removed`, call
+  `simdoors.carry/forget`, so their only effect is inside a boundary object.
+  A boundary call nested in another is no longer recorded.
+* Work done by a panel, push-to-talk or SimConnect thread outside any unit is
+  recorded flagged `amb` and not replayed. If such a call changes engine state
+  that later decisions use (HI-04: panel actions that are not entry points) the
+  replay will not have that change.
 * Aliases of a boundary object are re-pointed by an identity scan of the
   engine and the wilcoatc objects reachable from it (3 levels, one level of
   list/tuple/dict values, bound methods). A reference held inside a closure or

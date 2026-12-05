@@ -25,7 +25,13 @@ from .codec import decode, encode
 class BoundaryProxy:
     def __init__(self, target: Any, name: str, recorder, *,
                  queries: Iterable[str] = (), commands: Iterable[str] = (),
-                 props: Iterable[str] = ()):
+                 props: Iterable[str] = (), quiet=None):
+        # ``quiet``: a callable that says whether a boundary call is already
+        # open on this thread. What happens inside one is part of that call
+        # (a stubbed ``sync`` that fires ``on_swapped``, which calls another
+        # boundary object): replay answers the outer call from the recording
+        # and never runs the inside, so the inside is not recorded (HI-06).
+        object.__setattr__(self, "_quiet", quiet)
         object.__setattr__(self, "_t", target)
         object.__setattr__(self, "_n", name)
         object.__setattr__(self, "_r", recorder)
@@ -36,6 +42,9 @@ class BoundaryProxy:
     def __getattr__(self, attr: str):
         t = object.__getattribute__(self, "_t")
         value = getattr(t, attr)
+        quiet = object.__getattribute__(self, "_quiet")
+        if quiet is not None and quiet():
+            return value
         rec = object.__getattribute__(self, "_r")
         name = object.__getattribute__(self, "_n")
         if attr in object.__getattribute__(self, "_p"):

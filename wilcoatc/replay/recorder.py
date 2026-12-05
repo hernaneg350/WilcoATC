@@ -34,7 +34,7 @@ _real_time = _time.time
 
 class Recorder:
     def __init__(self, stream, header: dict | None = None, *,
-                 serialize: bool = True,
+                 serialize: bool = True, flag_ambient: bool = False,
                  mono: Callable[[], float] = _real_monotonic,
                  wall: Callable[[], float] = _real_time):
         self._mono = mono
@@ -48,6 +48,10 @@ class Recorder:
         self._lock = threading.Lock()
         self.unit_lock = threading.RLock()
         self.serialize = serialize
+        # Engine recordings turn this on: every item must belong to a unit
+        # there. A bare Recorder (the core layer's tests, a replay's own
+        # output) has no units and flags nothing.
+        self.flag_ambient = flag_ambient
         self._seq = 0
         self._unit_ids = 0
         self._open_units: dict[int, tuple[int, str]] = {}   # id -> (thread, name)
@@ -75,6 +79,13 @@ class Recorder:
                            if th != me)
             if others and not kind.startswith("raw_"):
                 item["overlap"] = others
+            # Emitted by a thread that has no unit open (a panel or
+            # push-to-talk thread, a SimConnect callback): nothing in a replay
+            # can cause it, so replay neither waits for it nor must reproduce
+            # it. Kept in the file as evidence, flagged (HI-06, HI-08).
+            if (self.flag_ambient and kind not in ("unit_begin", "unit_end")
+                    and not getattr(self._local, "depth", 0)):
+                item["amb"] = True
             self._writer.write_item(item)
         return seq
 

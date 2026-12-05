@@ -7,6 +7,8 @@ import io
 import os
 import sys
 import tempfile
+import threading
+import types
 import unittest
 from pathlib import Path
 
@@ -93,6 +95,120 @@ class AliasesHI11(unittest.TestCase):
         EH.wrap_replay_boundaries(self.engine, cursor, out)
         self.assertIs(self.engine.brain.ground, self.engine.gsx)
         self.assertIsInstance(self.engine.brain.ground, EH.B.BoundaryStub)
+
+
+def replay_of(rec, db):
+    return EH.Replayer(rec, EH.prepare_data_dir(db)).run()
+
+
+def prelude(d):
+    """The first minutes of the ktst scenario: on the ramp, clearance
+    frequency tuned."""
+    d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
+            altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,
+            engines_running=False, type_code="B738", callsign="DAL123",
+            battery_master=True, avionics_master=True, heading_true=90.0,
+            heading_magnetic=90.0, parking_brake=True, source="simconnect")
+    d.e.refresh_state()
+    d.e.begin_session()
+    d.tick(4)
+    d.tune(121.8)
+
+
+CALL = "Test Clearance, Delta one two three, IFR to Destination, request clearance"
+
+
+@need_engine
+class CallbacksAndThreadsHI06HI08(unittest.TestCase):
+    """HI-06 / HI-08: work that reaches the engine from a thread that is not
+    the engine's own, or from inside a boundary call."""
+
+    def test_nested_boundary_calls_are_part_of_the_outer_call(self):
+        # simtraffic.sync fires on_swapped, which calls simdoors.carry
+        # (engine.py:4162). Replay stubs sync and never runs the inside, so
+        # recording the inside would leave a cmd item replay cannot produce.
+        from wilcoatc.replay import boundary as B
+        out = io.StringIO()
+        rec = Recorder(out)
+        EH.H.rec = rec
+        self.addCleanup(setattr, EH.H, "rec", None)
+        doors = types.SimpleNamespace(carry=lambda *a: None)
+        doors_proxy = B.BoundaryProxy(doors, "simdoors", rec, commands=["carry"],
+                                      quiet=EH._quiet)
+        traffic = types.SimpleNamespace()
+        traffic.sync = EH._guarded(lambda *a: doors_proxy.carry(1, 2, "t"))
+        proxy = B.BoundaryProxy(traffic, "simtraffic", rec, commands=["sync"],
+                                quiet=EH._quiet)
+        with rec.unit("tick"):
+            proxy.sync({}, 1.0)
+            doors_proxy.carry(3, 4, "u")          # not nested: recorded
+        cmds = [(i["o"], i["m"]) for i in items_of(rec, out)
+                if i["kind"] == "cmd"]
+        self.assertEqual(cmds, [("simtraffic", "sync"), ("simdoors", "carry")])
+
+    def test_engine_proxies_are_quiet_inside_a_boundary_call(self):
+        engine, _ = fresh_engine()
+        EH.wrap_record_boundaries(engine, Recorder(io.StringIO()))
+        self.addCleanup(EH.H.uninstall)
+        for name in ("simtraffic", "simdoors", "gsx", "cabin", "weather_provider"):
+            self.assertIs(object.__getattribute__(getattr(engine, name),
+                                                  "_quiet"), EH._quiet, name)
+
+    def test_a_spoken_call_through_end_transmission_replays(self):
+        # engine.py:2804: the push-to-talk path starts a thread whose body is
+        # _handle_transmission; it was recorded as a worker unit replay could
+        # not start, so every recording made with the microphone failed.
+        def prepare(engine):
+            engine.microphone.recording = True
+            engine.microphone.stop = lambda: types.SimpleNamespace(
+                too_quiet=False, audio=None, sample_rate=16000, seconds=2.5)
+
+        def flow(d):
+            prelude(d)
+            d.stt.append(CALL)
+            before = set(threading.enumerate())
+            d.wait(1.0)
+            d.e.end_transmission()
+            for t in set(threading.enumerate()) - before:
+                t.join(10)
+            d.tick(2)
+
+        rec, db = scenario.record(None, script_fn=flow, prepare=prepare)
+        names = [i["name"] for i in rec.items if i["kind"] == "unit_begin"]
+        self.assertIn("worker:" + EH.TRANSMISSION_WORKER, names)
+        unit = [i for i in rec.items if i["kind"] == "unit_begin"
+                and i["name"] == "worker:" + EH.TRANSMISSION_WORKER][0]
+        self.assertEqual(unit["seconds"], 2.5)
+        said = [i for i in rec.items if i["kind"] == "tx"]
+        self.assertTrue(said, "the controller answered the spoken call")
+        run = replay_of(rec, db)
+        self.assertEqual(N.normalise(run), N.normalise(rec))
+
+    def test_items_from_a_foreign_thread_are_flagged_and_not_replayed(self):
+        # A panel/PTT thread calls the engine outside any unit: an emit
+        # (out) and a device read (in). Before, the read was an inbound item
+        # nothing could deliver, and replay stopped on it.
+        def flow(d):
+            prelude(d)
+
+            def panel():
+                d.e.emit("info", "the panel says hello")
+                d.e.microphone.recording
+
+            t = threading.Thread(target=panel)
+            t.start(); t.join()
+            d.say(CALL)
+
+        rec, db = scenario.record(None, script_fn=flow)
+        amb = [i for i in rec.items if i.get("amb")]
+        self.assertEqual({(i["dir"], i["kind"]) for i in amb},
+                         {("out", "ui"), ("in", "feed")})
+        self.assertFalse([i for i in rec.items
+                          if i.get("amb") and i["kind"].startswith("unit")])
+        self.assertTrue(rec.complete)
+        run = replay_of(rec, db)
+        self.assertEqual(N.normalise(run), N.normalise(rec))
+        self.assertNotIn("the panel says hello", "".join(N.normalise(rec)))
 
 
 if __name__ == "__main__":

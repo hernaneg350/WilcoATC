@@ -136,11 +136,17 @@ def script(d: Driver):
     d.tick(2)
 
 
-def record(out, *, serialize: bool = True, navdb_path=None) -> Recording:
+def record(out, *, serialize: bool = True, navdb_path=None, config=None,
+           script_fn=None, prepare=None) -> Recording:
     """Run the scenario under the record hooks and return the recording.
 
     ``out`` is a path or a text stream. The nav database is built from the
-    fixture into a temp folder unless ``navdb_path`` is given."""
+    fixture into a temp folder unless ``navdb_path`` is given.
+
+    ``config``, ``script_fn`` (a function of the :class:`Driver`) and
+    ``prepare`` (a function of the engine, run after it is built and
+    wrapped for recording, before the script) let a test record another
+    flow with the same hooks; the defaults are the ktst scenario."""
     from . import fixture
     stream = io.StringIO() if out is None else out
     tmp = Path(tempfile.mkdtemp(prefix="wilcoatc-synth-"))
@@ -162,10 +168,12 @@ def record(out, *, serialize: bool = True, navdb_path=None) -> Recording:
                                            "scenario": "ktst-ifr-departure"})
     try:
         stt: list = []
-        engine = EH.build_headless_engine(scenario_config(), NavDB(db),
-                                          stt_script=stt)
+        engine = EH.build_headless_engine(config or scenario_config(),
+                                          NavDB(db), stt_script=stt)
         patch.refresh()
-        script(Driver(engine, clock, patch, stt))
+        if prepare is not None:
+            prepare(engine)
+        (script_fn or script)(Driver(engine, clock, patch, stt))
     finally:
         EH.close_recording()
         undo()

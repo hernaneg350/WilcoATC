@@ -68,9 +68,11 @@ def main(argv=None) -> int:
             return 0 if rec.complete else 2
         if a.cmd == "inspect":
             rec = read_file(a.file)
-            c = collections.Counter((i["dir"], i["kind"]) for i in rec.items)
-            for (d, k), n in sorted(c.items()):
-                print(f"{d:4} {k:12} {n}")
+            c = collections.Counter((i["dir"], i["kind"], bool(i.get("amb")))
+                                    for i in rec.items)
+            for (d, k, amb), n in sorted(c.items()):
+                print(f"{d:4} {k:12} {n}" + ("  (ambient: outside any unit, "
+                                              "not replayed)" if amb else ""))
             return 0
         if a.cmd == "diff":
             g = _load_normalised(a.golden, a.keep_time)

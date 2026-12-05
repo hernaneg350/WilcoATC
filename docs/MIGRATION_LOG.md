@@ -101,3 +101,23 @@ different answer. Now `ALIASES` is corrected and `_repoint_aliases` finds any ho
 below it, 3 levels, list/tuple/dict values, bound methods).
 Run: `.venv/bin/python -m unittest discover -s tests -t .` gives 76 tests OK (72 baseline + 4 new; 3 of the 4 fail on the old
 code). The synthetic golden is unchanged (the scenario never reads the cabin). Not verified: real `CabinPlayer` on Windows.
+
+### [HARNESS] HI-06 + HI-08 callbacks and threads outside the engine's units
+Harness only (`boundary.py`, `recorder.py`, `core.py`, `normalise.py`, `cli.py`, `engine_hooks.py`, `scenario.py`, tests, docs).
+Three things, found by reading `engine.py` for what runs outside a unit:
+1. A boundary call nested in another (`simtraffic.sync` -> `on_swapped` -> `simdoors.carry`, `engine.py:4162`) was recorded as its own
+   `cmd` item; replay stubs `sync`, never runs the inside, so the item was missing from the replay. `BoundaryProxy` now takes
+   `quiet=` and passes through inside a boundary call (the rule `REPLAY_FORMAT` already stated for `tx`/`ui`/`sim_write`).
+2. Items emitted with no unit open (panel thread, push-to-talk thread `audio/controllers.py`, SimConnect callbacks) were inbound items
+   nothing could deliver: replay stopped with "no handler for driver item 'feed'". Now flagged `amb` (engine recordings only),
+   skipped by replay, left out of the golden, listed by `inspect`. Format: new optional field, older files read unchanged.
+3. The push-to-talk path (`end_transmission`, `engine.py:2804`) starts a thread with body `_handle_transmission`; recorded as
+   `worker:Engine._handle_transmission` which replay could not start. Replay now delivers it as `handle_transmission`; the unit
+   records the capture's `seconds` and `sample_rate`.
+HI-08 assessed: the other threads reach the engine only through recorded boundary objects (details in HARNESS_ISSUES).
+Run: `unittest discover -s tests -t .` gives 80 tests OK (76 + 4 new; the two behavioural ones fail with the flag and the worker
+mapping disabled). The synthetic golden is unchanged (nothing in it is ambient). `scenario.record` gained optional `config`,
+`script_fn`, `prepare` so tests can record other flows. Not verified: a real PTT thread, Windows.
+Observation for the user (HI-04, not fixed here): the panel calls `engine.atis_for` / `weather_for` / `load_flight_plan` from web
+threads (`web/server.py:555,2015,996`); `atis_for` can change engine state, and those calls are now `amb`, i.e. not replayed.
+`load_flight_plan` is handled in the HI-15 commit.

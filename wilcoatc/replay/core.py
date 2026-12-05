@@ -67,9 +67,12 @@ class Cursor:
     def __init__(self, items: list[dict]):
         self.items = items
         # raw_in (DLL dispatch payloads) is evidence only in v1: it is not
-        # delivered, so it must not be waited for either.
+        # delivered, so it must not be waited for either. Neither are
+        # ``amb`` items (emitted outside any unit, see recorder.py): nothing
+        # replayed asks for them.
         self.inbound = [i for i in items
-                        if i["dir"] == "in" and i["kind"] != "raw_in"]
+                        if i["dir"] == "in" and i["kind"] != "raw_in"
+                        and not i.get("amb")]
         self.pos = 0
         # Divergences raised inside the engine. The engine has many broad
         # ``except Exception`` blocks that would swallow one, so every
@@ -79,11 +82,13 @@ class Cursor:
         self._writes: dict[str, list[dict]] = {}
         self._writes_used: dict[str, int] = {}
         for i in items:
-            if i["dir"] == "out" and i["kind"] == "sim_write":
+            if i["dir"] == "out" and i["kind"] == "sim_write" \
+                    and not i.get("amb"):
                 self._writes.setdefault(i["call"], []).append(i)
         self._out_by_key: dict[tuple, list[dict]] = {}
         for i in items:
-            if i["dir"] == "out" and i["kind"] == "cmd":
+            if i["dir"] == "out" and i["kind"] == "cmd" \
+                    and not i.get("amb"):
                 self._out_by_key.setdefault((i["o"], i["m"]), []).append(i)
         self._out_used: dict[tuple, int] = {}
 

@@ -5,7 +5,8 @@ each reduced to its deterministic content. Stripped: seq, t, tw, overlap,
 ``at``/``time``/``session``/``thread``/``id`` anywhere (including inside
 ``radio_log`` rows), and unit ids. Floats are rounded to 3 places. Times can
 be kept with ``keep_time=True`` (rounded to 1 ms) for timing-sensitive diffs.
-Order is preserved: the diff is an in-order sequence diff, not a set compare.
+Items flagged ``amb`` (emitted outside any unit, so no replay can reproduce
+them) are left out. Order is preserved: the diff is an in-order sequence diff, not a set compare.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def normalise(rec: Recording | list[dict], *, keep_time: bool = False,
     drop = frozenset(drop)
     lines = []
     for it in items:
-        if it.get("dir") != "out":
+        if it.get("dir") != "out" or it.get("amb"):
             continue
         lines.append(dumps(_clean(it, drop)))
     return lines
