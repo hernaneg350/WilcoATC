@@ -221,3 +221,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### P0.3 Scenario 0 step 5: push to talk (2026-12-05)
 - User's push to talk is SPACE, in daily use with no clash with MSFS (user statement, not tested by me). Added `ptt: {mode: keyboard, key: space}` to the base config block of `RECORDING_GUIDE.md`.
 - Keyboard PTT is a global pynput hook (`audio/io.py:250-266`), so the press is not swallowed. Still to test: that a press yields an `stt` item, and what the recogniser makes of the registration.
+
+### P0.3 Scenario 0 step 6: first launch on Windows (2026-12-05)
+- First real finding on Windows: HI-25. `python -m wilcoatc.replay record ...` segfaulted when `PYTHONHASHSEED` was not set (`replay/cli.py:28-31`, `os.execve`).
+  Another agent made it run; per the user's relay, the difference from the working run is only that the launcher re-executes itself with `PYTHONHASHSEED=0`, skipped when the variable is already `0`.
+  NOT yet confirmed: that nothing in the repo was edited (would change the recording commit). Asked the user for `git status` / `git diff --stat` on the Windows checkout.
