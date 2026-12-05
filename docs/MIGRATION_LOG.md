@@ -192,3 +192,18 @@ Unverified without Windows/SimConnect: payloads of simtraffic/simvehicles/simdoo
 through `start()` vs a real device thread, real push-to-talk, LVAR, FSLTL, real synthesiser. The first recording tests them.
 Open: panel calls that change state (`atis_for`...) are `amb` and not replayed (HI-04); replay warns about user override
 files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot supply them.
+
+### P0.3 Scenario 0 (setup), in progress: step 3 nav data (2026-12-05)
+- Recording machine: Windows, Python 3.12.10 (README.md:2183 asks for 3.11/3.12, not 3.13), running `6152127`
+  (identical to `2169c64` for `wilcoatc/`, `tests/`, `requirements.txt`: verified with `git diff --stat`). Replay will run on the Mac's 3.13.5:
+  the record-on-3.12 / replay-on-3.13 pairing is UNTESTED; step 10 tests it, and a replay on Windows 3.12 is the fallback.
+- `doctor` on Windows: nav database (74k airports, 24k freqs), 11 piper + 70 supertonic voices, small.en, audio detected. MSFS was not running: SimConnect untested.
+- `freq SAEZ`: ATIS 127.800, GND 121.750 (published "GND/CLNC DEL"), TWR 118.600, two APP (119.900 "Ezeiza Approach", 124.900 "Baires Con Approach"); runways 11/29, 17/35. No DEL, no DEP, no CTR.
+- `freq SABE`: ATIS 127.600, DEL 129.300, GND 121.900, TWR 118.850, APP 120.600; one runway, 13/31. No DEP, no CTR.
+- VERIFIED (code): a missing DEL falls back to GND, a missing DEP to APP then CTR (`navdata/db.py:1007-1019`). So G1 clearance goes to GND at SAEZ and the
+  departure handoff to APP (user: normally 119.9). NOT verified: which of the two SAEZ approach stations the engine picks; how the controller handles a clearance call answered by GND. G1 observes, does not assert.
+- Open, not blocking: whether SABE runway 31 has an ILS. Web search was inconclusive (nothing found for 31, only 13 mentioned). User decided not to chase it now.
+  RISK, flagged as a possible blocker: any scenario that needs a wind-driven runway CHANGE at SABE cannot be recorded there (one runway, 13/31). W5 (runway change) stays at SAEZ,
+  which has two runways. G2/W4/W7 need the ILS on the runway in use at SABE: if only 13 has an ILS, they are flown with 13 in use (force the wind). Recheck in the coverage matrix once the ILS is known.
+- Open: `freq SAEF` (Buenos Aires FIR, a guess) to learn whether W6 has a centre.
+- User asked for a new scenario with an airport pair that uses DEL, DEP and CTR positions (none exist at SAEZ/SABE). Pair not chosen; needs the user's `freq` output for candidates.
