@@ -275,5 +275,56 @@ class SimFixesHI01(unittest.TestCase):
         self.assertNotEqual(lost.described(), kept.described())
 
 
+@need_engine
+class SimBriefHI15(unittest.TestCase):
+    """HI-15 (panel path): the SimBrief button calls Engine.load_flight_plan
+    from a web thread (web/server.py:996). It was not an entry point, so the
+    "SimBrief: ..." line it emits was an unreproducible output and the fetch
+    was the real network."""
+
+    def _plan(self):
+        from wilcoatc.integrations.simbrief import Ofp
+        return Ofp(callsign="DAL123", aircraft_type="B738", origin="KTST",
+                   destination="KDST", cruise_altitude_ft=24000)
+
+    def test_button_press_is_one_unit_and_replays_without_the_network(self):
+        from wilcoatc.integrations import simbrief
+        original = simbrief.fetch
+        calls = []
+
+        def fake(user, *a, **k):
+            calls.append(user)
+            if user == "bad":
+                raise simbrief.SimBriefError("No such pilot.")
+            return self._plan()
+
+        def flow(d):
+            prelude(d)
+            d.e.load_flight_plan("pilot1")
+            with self.assertRaises(simbrief.SimBriefError):
+                d.e.load_flight_plan("bad")
+            d.tick(2)
+
+        simbrief.fetch = fake
+        try:
+            rec, db = scenario.record(None, script_fn=flow)
+        finally:
+            simbrief.fetch = original
+        self.assertEqual(calls, ["pilot1", "bad"])
+        units = [i["name"] for i in rec.items if i["kind"] == "unit_begin"]
+        self.assertEqual(units.count("load_flight_plan"), 2)
+        self.assertNotIn("apply_flight_plan", units)     # nested in the first
+        text = "".join(N.normalise(rec))
+        self.assertIn("SimBrief: ", text)
+        self.assertIn('"entry_exc"', text)       # the failed press is compared
+        # Replay with a fetch that would fail the test if it were called.
+        simbrief.fetch = lambda *a, **k: self.fail("the network was reached")
+        try:
+            run = replay_of(rec, db)
+        finally:
+            simbrief.fetch = original
+        self.assertEqual(N.normalise(run), N.normalise(rec))
+
+
 if __name__ == "__main__":
     unittest.main()

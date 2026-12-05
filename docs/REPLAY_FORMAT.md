@@ -41,7 +41,7 @@ in: `unit_begin` (driver: `tick`, `handle_text`, `handle_transmission`,
 `end_transmission` starts for a spoken call, is replayed as
 `handle_transmission` and carries `seconds`, `sample_rate`), or an entry point: `begin_session`, `set_radio`, ...),
 `state`, `simvar`, `feed`, `pilot_text`, `stt`, `raw_in`.
-out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`. ctl: `unit_end`.
+out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`, `entry_exc` (`{name, exc}`: an outermost entry point raised; replay re-creates it and carries on). ctl: `unit_end`.
 
 Shapes added by the engine layer:
 * `unit_begin` of an entry point: `{name, args, kwargs}` (codec-encoded).
@@ -55,7 +55,7 @@ Shapes added by the engine layer:
   kwargs, ret|exc}` for set_com/swap_com/set_squawk/pushback/connect/close.
 * `tx`: `{text, station{ident,position,mhz,facility,callsign}, atis,
   language}`. `ui`: `{ev, text, speaker, key, action, params}`. `radio_log`:
-  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}` (also `o=simfixes m=resolve`, args `[ident, region, kind]`, result `(lat, lon)` or null: the `.pln` fix resolver); `m` starting
+  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}` (also `o=simbrief m=fetch`, args `[user]`, result the plan dataclass or `exc`; and `o=simfixes m=resolve`, args `[ident, region, kind]`, result `(lat, lon)` or null: the `.pln` fix resolver); `m` starting
   with `@` is a property read (player/cabin/microphone status are these).
 * Anything that happens *inside* a recorded boundary call or source call is
   part of that call: no separate `tx`/`ui`/`sim_write`/`feed`/`cmd` is recorded for it, and

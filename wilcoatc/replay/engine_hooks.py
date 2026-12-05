@@ -58,7 +58,8 @@ from .recorder import Recorder
 #: Public Engine methods that something outside the tick/pilot path calls
 #: (the panel, the CLI, tests). Wrapped as drivers when outermost.
 ENTRY_POINTS = ("play_atis", "set_radio", "swap_radio", "set_squawk",
-                "begin_session", "apply_flight_plan", "use_route",
+                "begin_session", "apply_flight_plan", "load_flight_plan",
+                "use_route",
                 "load_route_text", "first_officer_transmits", "tune",
                 "refresh_state")
 
@@ -272,8 +273,17 @@ def install_drivers():
                 rec = H.rec
                 if rec is None:
                     return orig(self, *args, **kwargs)
-                with rec.unit(name, args=list(args), kwargs=kwargs or None):
-                    return orig(self, *args, **kwargs)
+                with rec.unit(name, args=list(args),
+                              kwargs=kwargs or None) as outermost:
+                    try:
+                        return orig(self, *args, **kwargs)
+                    except Exception as exc:
+                        # The caller (the panel) gets it; replay re-creates
+                        # the same item so a changed failure is a diff.
+                        if outermost is not None:
+                            rec.emit("out", "entry_exc", name=name,
+                                     exc=f"{type(exc).__name__}: {exc}")
+                        raise
             return wrapper
         H.patch(Engine, name, make(name, orig))
 
@@ -706,6 +716,48 @@ def install_fixes_record():
     H.patch(fixes, "SimFixes", lambda *a, **k: _RecordedFixes(real_cls(*a, **k)))
 
 
+def install_simbrief_record():
+    """The SimBrief fetch (``integrations.simbrief.fetch``, called from
+    ``Engine.load_flight_plan``, engine.py:889) is the network. Its answer
+    (the plan, or the error) is recorded as ``feed simbrief/fetch``."""
+    from ..integrations import simbrief
+    real = simbrief.fetch
+
+    @functools.wraps(real)
+    def fetch(user, *a, **k):
+        rec = H.rec
+        if rec is None or _quiet():
+            return real(user, *a, **k)
+        try:
+            with _inside_source():
+                plan = real(user, *a, **k)
+        except BaseException as exc:
+            rec.emit("in", "feed", o="simbrief", m="fetch", args=[user],
+                     exc=f"{type(exc).__name__}: {exc}")
+            raise
+        rec.emit("in", "feed", o="simbrief", m="fetch", args=[user],
+                 result=plan)
+        return plan
+
+    H.patch(simbrief, "fetch", fetch)
+
+
+def install_simbrief_replay(cursor):
+    """Replay never reaches SimBrief: the plan or the error is served."""
+    from ..integrations import simbrief
+
+    def fetch(user, *a, **k):
+        ans = cursor.answer("feed", o="simbrief", m="fetch", args=[user])
+        if "exc" in ans:
+            kind, _, text = str(ans["exc"]).partition(": ")
+            if kind == "SimBriefError":
+                raise simbrief.SimBriefError(text)
+            raise B.FeedError(ans["exc"])
+        return decode(ans.get("result"))
+
+    H.patch(simbrief, "fetch", fetch)
+
+
 def install_simconnect_replay(cursor, out, header):
     """With ``sim.enabled`` the engine's ticks build a real
     ``SimConnectSource`` and connect it (``attach_simulator``, engine.py:1277,
@@ -834,6 +886,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
     install_drivers()
     install_source_seam()
     install_fixes_record()
+    install_simbrief_record()
     H.patch(sys.modules["wilcoatc.engine"], "threading",
             _ThreadingProxy(make_record_thread()))
     undo_hash = seeding.install_hash_shim()
@@ -1123,12 +1176,14 @@ class Replayer:
         # Nothing is observed while the engine is constructed: the recorder
         # did not exist yet when the original was.
         H.rec, H.mode, H.cursor = None, "replay", cursor
+        cursor.rec_out = rec
         H.workers = []
         random.seed(hdr.get("seed", 0))
         self._undo_random = _install_randomness(hdr.get("seed", 0))
         self._undo_hash = seeding.install_hash_shim()
         install_observers()
         install_fixes_replay(cursor)
+        install_simbrief_replay(cursor)
         install_simconnect_replay(cursor, rec, hdr)
         H.patch(sys.modules["wilcoatc.engine"], "threading",
                 _ThreadingProxy(ReplayThread))
@@ -1144,7 +1199,15 @@ class Replayer:
         def call(name):
             def handler(item, cur):
                 args, kwargs = _decode_args(item)
-                getattr(engine, name)(*args, **kwargs)
+                try:
+                    getattr(engine, name)(*args, **kwargs)
+                except core.Divergence:
+                    raise
+                except Exception as exc:
+                    # The recorded caller (the panel) got this exception and
+                    # dealt with it; it is an `entry_exc` item, compared.
+                    cur.rec_out.emit("out", "entry_exc", name=name,
+                                     exc=f"{type(exc).__name__}: {exc}")
             return handler
 
         def tick(item, cur):

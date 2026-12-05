@@ -133,3 +133,12 @@ reached a running simulator. Replay now substitutes a fake (`install_simconnect_
 recording and, when connect succeeded, serves the recorded state frames.
 Run: unittest discover gives 82 tests OK (80 + 2); the HI-01 test fails with the new hooks removed. Golden unchanged.
 Unverified: the real `SimFixes`/DLL path, Windows.
+
+### [HARNESS] HI-15 SimBrief fetch recorded; load_flight_plan is an entry point
+Harness only. The panel's SimBrief button runs `engine.load_flight_plan` on a web thread (`web/server.py:996`): fetch (network), then
+`apply_flight_plan`, then an `emit("info", "SimBrief: ...")`. Only `apply_flight_plan` was an entry point, so on the old harness the
+emit was an out item replay could not produce and the fetch had no recorded answer: the workaround "press the SimBrief button after
+start-up" would itself have shown a diff. Now `load_flight_plan` is an entry point and `simbrief.fetch` is a recorded boundary.
+New: an outermost entry point that raises (a failed fetch) leaves an `entry_exc` out item and replay re-creates it.
+The worker path (`load_on_start`, `engine.py:924`) depends on `Engine.start` being replayed: finished in the HI-05 commit.
+Run: unittest discover gives 83 tests OK (82 + 1). Golden unchanged. Unverified: the real network fetch.
