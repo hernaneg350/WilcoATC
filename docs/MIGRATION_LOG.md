@@ -207,3 +207,7 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
   which has two runways. G2/W4/W7 need the ILS on the runway in use at SABE: if only 13 has an ILS, they are flown with 13 in use (force the wind). Recheck in the coverage matrix once the ILS is known.
 - Open: `freq SAEF` (Buenos Aires FIR, a guess) to learn whether W6 has a centre.
 - User asked for a new scenario with an airport pair that uses DEL, DEP and CTR positions (none exist at SAEZ/SABE). Pair not chosen; needs the user's `freq` output for candidates.
+- `freq SAEF` (via the agent queue, message 3): the FIR exists in the user's database, with no published frequency; one row, 134.750, "invented placeholder ... not a real frequency"
+  (`cli.py:416`). The row's position was labelled "Approach" by the sender, who says it was inferred: UNVERIFIED, the raw `freq SAEF` table (Kind column) is still wanted.
+  VERIFIED (code, `navdata/db.py:1866-1880`): inside a FIR boundary `center_station` always returns a centre with a frequency, sourced or invented. So W6 has a centre,
+  on an invented frequency the user must tune by hand (134.750). It does NOT cover a centre with a published frequency; that stays with the new DEL/DEP/CTR scenario (airport pair still open).
