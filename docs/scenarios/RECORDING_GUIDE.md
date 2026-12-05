@@ -108,6 +108,7 @@ simbrief: {load_on_start: false}   # never load SimBrief on start (it would hit 
 # flight.region: leave it out (auto). Argentina is ICAO; do not pin a region.
 immersion: {enabled: false}
 sim: {enabled: true}
+ptt: {mode: keyboard, key: space}   # push to talk on SPACE (user: in daily use, no clash with MSFS)
 ```
 
 Per scenario (add to the base; `<...>` you fill in):

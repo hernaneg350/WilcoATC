@@ -217,3 +217,7 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - 21,823,488 bytes, modified 2026-12-05 20:35, sha256 `89a3f1557a523a74ed188d0f3e4455f9dc6ca5201adadada7369750607867b4d`.
 - Built locally by `wilcoatc setup` from the CSVs in `data/navdata`: a rebuild on the Mac would not necessarily give the same bytes, so the file itself must travel (step 9).
 - This hash is the baseline only. Each recording still needs its own pristine copy made BEFORE launch (guide step 4), because the engine can rewrite the file in a session.
+
+### P0.3 Scenario 0 step 5: push to talk (2026-12-05)
+- User's push to talk is SPACE, in daily use with no clash with MSFS (user statement, not tested by me). Added `ptt: {mode: keyboard, key: space}` to the base config block of `RECORDING_GUIDE.md`.
+- Keyboard PTT is a global pynput hook (`audio/io.py:250-266`), so the press is not swallowed. Still to test: that a press yields an `stt` item, and what the recogniser makes of the registration.
