@@ -1090,6 +1090,26 @@ def _sha256_file(path) -> str:
         return ""
 
 
+def _sha256_text_normalised(path) -> str:
+    """sha256 of a user file with CRLF turned into LF (HI-27): a Windows
+    checkout (autocrlf) and a Mac one hold the same file and must hash the
+    same. Streamed in blocks; a CR at a block edge is carried over."""
+    try:
+        h = hashlib.sha256()
+        carry = b""
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                block = carry + block
+                carry = b""
+                if block.endswith(b"\r"):
+                    block, carry = block[:-1], b"\r"
+                h.update(block.replace(b"\r\n", b"\n"))
+        h.update(carry)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
 #: Files in the writable data root that the engine reads and that override the
 #: ones that ship with the program (atc/airlines.py:47, atc/taxi.py:327,
 #: atc/checklist_files.py:83). Nothing records their content; a recording made
@@ -1097,19 +1117,43 @@ def _sha256_file(path) -> str:
 USER_FILE_GLOBS = ("data/navdata/icao_callsigns.json",
                    "data/navdata/taxiway_words.csv", "checklists/**/*")
 
+#: Where the program ships the copy of an override file, relative to the
+#: bundle root: the navdata files at the same path, the pilot's own
+#: ``checklists/`` against the packaged ``wilcoatc/atc/checklists/``.
+_SHIPPED_CHECKLISTS = "wilcoatc/atc/checklists"
 
-def user_files(root=None) -> dict:
-    """relative path -> sha256 of every override file present (HI-10)."""
+
+def _shipped_copy(rel: str, bundle: Path) -> Path:
+    if rel.startswith("checklists/"):
+        return bundle / _SHIPPED_CHECKLISTS / rel[len("checklists/"):]
+    return bundle / rel
+
+
+def user_files(root=None, shipped=None) -> dict:
+    """relative path -> sha256 of every file in the data root that really
+    overrides a shipped one (HI-10, HI-27).
+
+    The hash is over the content with CRLF turned into LF. A file is listed
+    only if it has no shipped counterpart or differs from it (same
+    normalisation), so a plain checkout, where the data root IS the bundle
+    root, lists nothing. ``shipped`` is the bundle root (tests pass one)."""
     try:
         from .. import paths
         base = Path(root) if root else Path(paths.data_root())
+        bundle = Path(shipped) if shipped else Path(paths.bundle_root())
     except Exception:
         return {}
     found = {}
     for pattern in USER_FILE_GLOBS:
         for path in sorted(base.glob(pattern)):
-            if path.is_file():
-                found[path.relative_to(base).as_posix()] = _sha256_file(path)
+            if not path.is_file():
+                continue
+            rel = path.relative_to(base).as_posix()
+            digest = _sha256_text_normalised(path)
+            copy = _shipped_copy(rel, bundle)
+            if copy.is_file() and _sha256_text_normalised(copy) == digest:
+                continue
+            found[rel] = digest
     return found
 
 

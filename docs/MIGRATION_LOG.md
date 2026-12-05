@@ -246,3 +246,7 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Cause from code: header is written at the end of `Engine.__init__` (source = `ManualSource`, `engine.py:535`), SimConnect is attached later in `start` (`engine.py:1277-1284`). Replay builds its first source from the header fields, so they stay as the INITIAL source.
 - Added footer fields `source_kind_final` / `sim_attached_final` (`engine_hooks.final_source_fields`, `Recorder.footer_extra`), `fileformat.effective_source` (footer, else `state` items), and a `source:` line in `validate`. `docs/REPLAY_FORMAT.md` footer line updated.
 - VERIFIED: tests in `tests/test_replay_header.py`. NOT verified on a real Windows recording.
+
+### [HARNESS] HI-27 user_files (2026-12-05)
+- LF -> CRLF of this machine's `icao_callsigns.json` and `taxiway_words.csv` reproduces the Windows hashes exactly: the difference is line endings only.
+- `user_files` now hashes CRLF-normalised content and lists only files that differ from the shipped copy (`engine_hooks.py`). Tests: `UserFilesHI27` in `tests/test_replay_header.py`. NOT verified on a real new Windows recording.
