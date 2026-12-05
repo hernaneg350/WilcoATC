@@ -123,13 +123,38 @@ class Writer:
                     or _monotonic() - self._last >= SYNC_SECONDS):
                 self._sync_now()
 
-    def close(self) -> None:
-        self._s.write(dumps({"type": "footer", "items": self.count,
-                             "sha256": self._hash.hexdigest()}) + "\n")
+    def close(self, extra: dict | None = None) -> None:
+        footer = dict(extra or {})
+        footer.update({"type": "footer", "items": self.count,
+                       "sha256": self._hash.hexdigest()})
+        self._s.write(dumps(footer) + "\n")
         try:
             self._s.flush()
         except Exception:
             pass
+
+
+def effective_source(rec: "Recording") -> dict:
+    """What the run really read its aircraft state from (HI-26).
+
+    The header's ``source_kind``/``sim_attached`` describe the source the
+    engine held when it was *constructed* (always the manual one on a real
+    run: ``Engine.start`` swaps in SimConnect later, engine.py:1277-1284), and
+    replay builds its first source from them, so they stay as they are. The
+    truth for the run is the footer's ``source_kind_final`` when the recorder
+    closed cleanly, else the ``src`` of the ``state`` items."""
+    foot = rec.footer or {}
+    if foot.get("source_kind_final"):
+        return {"kind": foot["source_kind_final"],
+                "sim_attached": bool(foot.get("sim_attached_final")),
+                "from": "footer"}
+    srcs = []
+    for item in rec.items:
+        if item.get("kind") == "state" and item.get("src") not in srcs:
+            srcs.append(item.get("src"))
+    return {"kind": srcs[-1] if srcs else rec.header.get("source_kind"),
+            "sim_attached": "simconnect" in srcs, "from": "state items",
+            "seen": srcs}
 
 
 def read_lines(lines: Iterable[str]) -> Recording:

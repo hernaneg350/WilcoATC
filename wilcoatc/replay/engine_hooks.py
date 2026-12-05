@@ -1141,8 +1141,9 @@ def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
         "hash": seeding.hash_status(),
         "hash_unpinned": not seeding.hash_status()["pinned"],
         "language": list(getattr(engine, "languages", []) or []),
-        "source_kind": ("simconnect" if type(source).__name__ ==
-                        "SimConnectSource" else "manual"),
+        # The INITIAL source (HI-26): replay builds its first source from
+        # these two. What the run ended with is in the footer.
+        "source_kind": _source_kind(source),
         "sim_attached": getattr(source, "_sim", None) is not None,
         "llm": {"provider": engine.config.ai.provider,
                 "available": bool(getattr(engine.understanding,
@@ -1156,6 +1157,23 @@ def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
 
 
 _recording: dict = {}
+
+
+def final_source_fields(engine) -> dict:
+    """The source the engine holds NOW (HI-26). The header's own fields are
+    written at the end of ``Engine.__init__``, before ``Engine.start`` swaps
+    the manual source for SimConnect (engine.py:1277-1284), so they describe
+    the initial source; this is what the run ended with."""
+    source = getattr(engine, "source", None) if engine is not None else None
+    if source is None:
+        return {}
+    return {"source_kind_final": _source_kind(source),
+            "sim_attached_final": getattr(source, "_sim", None) is not None}
+
+
+def _source_kind(source) -> str:
+    return ("simconnect" if type(source).__name__ == "SimConnectSource"
+            else "manual")
 
 
 def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
@@ -1176,6 +1194,7 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     H.rec = rec
     H.mode = "record"
     _recording["started"] = True
+    _recording["engine"] = engine
     wrap_record_boundaries(engine, rec)
     _recording["stream"] = stream if stream is not out else None
     return rec
@@ -1183,7 +1202,9 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
 
 def close_recording():
     rec = H.rec
+    engine = _recording.pop("engine", None)
     if rec is not None and H.mode == "record":
+        rec.footer_extra.update(final_source_fields(engine))
         rec.close()
         H.rec, H.mode = None, ""
         H.last_state.clear()

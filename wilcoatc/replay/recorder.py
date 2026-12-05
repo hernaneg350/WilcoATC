@@ -58,6 +58,8 @@ class Recorder:
         self._open_units: dict[int, tuple[int, str]] = {}   # id -> (thread, name)
         self._local = threading.local()
         self.closed = False
+        #: extra keys written into the footer by close()
+        self.footer_extra: dict = {}
 
     # -- items ---------------------------------------------------------
 
@@ -131,7 +133,7 @@ class Recorder:
             if self.closed:
                 return
             self.closed = True
-            self._writer.close()
+            self._writer.close(self.footer_extra)
 
     @property
     def count(self) -> int:

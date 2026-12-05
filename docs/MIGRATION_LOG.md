@@ -241,3 +241,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### [HARNESS] HI-30 gzip recordings (2026-12-05)
 - `wilcoatc/replay/fileformat.py`: `open_for_write` (gzip for `.gz` paths), `open_text`/`is_gzip` (magic bytes `1f 8b`), `Writer(sync_flush=True)` flushes every 500 items or 1 s, `read_lines` treats a gzip that ends early as "no footer" (`Recording.note`). `recorder.py`, `engine_hooks.start_recording`, `cli.py` follow.
 - VERIFIED: 100 tests OK (91 + 9 in `tests/test_replay_gzip.py`), synthetic golden unchanged. S0 recording 42,253,927 B -> 2,658,758 B gzipped; `validate` 2.0 s plain, 2.1 s gzipped. NOT verified: a real killed recorder on Windows.
+
+### [HARNESS] HI-26 header source fields (2026-12-05)
+- Cause from code: header is written at the end of `Engine.__init__` (source = `ManualSource`, `engine.py:535`), SimConnect is attached later in `start` (`engine.py:1277-1284`). Replay builds its first source from the header fields, so they stay as the INITIAL source.
+- Added footer fields `source_kind_final` / `sim_attached_final` (`engine_hooks.final_source_fields`, `Recorder.footer_extra`), `fileformat.effective_source` (footer, else `state` items), and a `source:` line in `validate`. `docs/REPLAY_FORMAT.md` footer line updated.
+- VERIFIED: tests in `tests/test_replay_header.py`. NOT verified on a real Windows recording.

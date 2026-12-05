@@ -31,7 +31,10 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
   file as evidence; replay does not wait for it (inbound) and `normalise`
   leaves it out of the golden (outbound); `inspect` lists it as ambient.
 * footer: `{"type":"footer","items":N,"sha256":...}`, sha256 over the item
-  lines. Missing footer = truncated (readable, reported incomplete).
+  lines. Missing footer = truncated (readable, reported incomplete). Optional
+  extra keys (engine recordings): `source_kind_final`, `sim_attached_final` (the
+  source held at close; the header's `source_kind`/`sim_attached` are the
+  INITIAL source, which replay builds its first source from; HI-26).
 * Values are codec-encoded (`codec.py`): `$t` tuple, `$s` set, `$b` bytes hex,
   `$d` non-string-key dict, `$dc` dataclass, `$e` enum, `$f` nan/inf, `$o` (new, only in
   results of boundary queries) an instance of a plain wilcoatc class as `{$o: class, d: attributes}`,

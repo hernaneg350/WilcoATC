@@ -21,7 +21,8 @@ import os
 import sys
 
 from . import normalise as N
-from .fileformat import FormatError, open_text, read_file
+from .fileformat import (FormatError, effective_source, open_text,
+                         read_file)
 
 
 def _reexec_if_needed(argv) -> None:
@@ -69,6 +70,10 @@ def main(argv=None) -> int:
             print(f"ok: {len(rec.items)} items, "
                   f"{'complete' if rec.complete else 'NO FOOTER (truncated?)'}"
                   + (f" [{rec.note}]" if rec.note else ""))
+            src = effective_source(rec)
+            print(f"source: {src['kind']} (from {src['from']}); header "
+                  f"(initial source): {rec.header.get('source_kind')}, "
+                  f"sim_attached {rec.header.get('sim_attached')}")
             return 0 if rec.complete else 2
         if a.cmd == "inspect":
             rec = read_file(a.file)
