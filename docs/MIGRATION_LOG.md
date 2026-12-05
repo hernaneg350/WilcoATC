@@ -166,3 +166,14 @@ results only, via `codec.Rich`; arguments and existing recordings encode as befo
 Audit of what the engine reads from these objects that is not a listed member: only attributes (`ai_liveries`, `liveries`,
 `lod_models`, `viewer`, `user_object_id`, `motion`, `prefer_gsx`, `bridge`), which are forwarded to the real object in both modes.
 Run: unittest discover gives 90 tests OK (87 + 3). Golden unchanged. Not verified: payloads from a running simulator.
+
+### [HARNESS] HI-21 HI-22 HI-23 HI-24 crew under the harness
+Harness only (`engine_hooks.py`, tests, docs). Turning immersion on in the synthetic flight showed the crew never spoke: `FakeSynth.speak`
+returned `audio=None`, so `crew.say` raised at `len(audio)` (`crew.py:1992`) and the engine swallowed it (0 crew `ui` items). Fixes:
+`synth.speak/speaks/cast` recorded by a wrapper on `engine.synth` (the crew's alias is re-pointed by the HI-11 scan), replay's
+`FakeSynth` serves silence of the recorded length (the synthetic recording uses a text-length rule); `engine.announcements` is a boundary
+(`pick` returns a `Recording` dataclass) and `crew.load_recording` is recorded (length, rate), so no announcements folder or decoder is
+needed in replay; HI-24 checked and accepted (replay builds its config from the header).
+Run: unittest discover gives 91 tests OK (90 + 1). Golden unchanged (it does not use the crew). Evidence before: 0 crew lines with
+immersion on; after: 13, replay identical including times. Unverified: real voices, real `CabinPlayer`, A1 itself, `soundfile` decoding
+(not installed in the venv; the test stands in for it).

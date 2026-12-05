@@ -108,6 +108,9 @@ BOUNDARIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
                 "working", "atis_for", "at", "on_frequency", "refresh"),
                ("poll",)),
     "weather_provider": (("metar", "nearest_metar"), ()),
+    # The pilot's recorded cabin announcements on disk (engine.py:260,
+    # audio/announcements.py): which file plays is a recorded answer (HI-23).
+    "announcements": (("pick", "available", "count", "airlines"), ("forget",)),
 }
 
 #: Devices whose status the engine reads (props only). ``play`` etc. are not
@@ -559,6 +562,11 @@ def wrap_record_boundaries(engine, rec):
                                     quiet=_quiet)
             swapped[id(real)] = proxy
             setattr(engine, attr, proxy)
+    synth = getattr(engine, "synth", None)
+    if synth is not None:
+        wrapped = _RecordedSynth(synth, rec)
+        swapped[id(synth)] = wrapped
+        engine.synth = wrapped
     _fix_aliases(engine, swapped)
 
     understanding = getattr(engine, "understanding", None)
@@ -658,6 +666,124 @@ def _repoint_aliases(engine, swapped, depth: int = 3) -> list[str]:
                 seen.add(id(value))
                 stack.append((value, where, level + 1))
     return changed
+
+
+# ---------------------------------------------------------------------------
+# the synthesiser: what the engine can see of it is the audio's LENGTH (HI-22)
+# ---------------------------------------------------------------------------
+
+#: Samples per character of text, per second of sample rate, that the inert
+#: synthesiser pretends to speak at (about 14 characters a second).
+_FAKE_CHARS_PER_S = 14.0
+
+
+def _transmission_info(t) -> dict:
+    audio = getattr(t, "audio", None)
+    return {"n": 0 if audio is None else len(audio),
+            "rate": getattr(t, "sample_rate", 16000),
+            "voice_key": getattr(t, "voice_key", ""),
+            "speaker": getattr(t, "speaker", ""),
+            "duration_s": getattr(t, "duration_s", 0.0)}
+
+
+class _RecordedSynth:
+    """The real synthesiser, seen by the engine and the crew. Crew timing is
+    built on how long a rendered line is (``len(audio) / rate``, crew.py:1888,
+    1993), which differs between the real voice and a fake. Each ``speak`` is
+    a ``feed synth/speak`` item holding the length, rate and voice, not the
+    audio; ``speaks`` (which languages have a voice here) and ``cast`` (who
+    would speak) are recorded too. Everything else is forwarded."""
+
+    def __init__(self, real, rec):
+        object.__setattr__(self, "_real", real)
+        object.__setattr__(self, "_rec", rec)
+
+    def _record(self, method, args, call):
+        rec = object.__getattribute__(self, "_rec")
+        if _quiet():
+            return call()
+        try:
+            with _inside_source():
+                result = call()
+        except BaseException as exc:
+            rec.emit("in", "feed", o="synth", m=method, args=args,
+                     exc=f"{type(exc).__name__}: {exc}")
+            raise
+        return result
+
+    def speak(self, text, *a, **k):
+        real = object.__getattribute__(self, "_real")
+        t = self._record("speak", [text], lambda: real.speak(text, *a, **k))
+        if not _quiet():
+            object.__getattribute__(self, "_rec").emit(
+                "in", "feed", o="synth", m="speak", args=[text],
+                result=_transmission_info(t))
+        return t
+
+    def speaks(self, code):
+        real = object.__getattribute__(self, "_real")
+        found = self._record("speaks", [code], lambda: real.speaks(code))
+        if not _quiet():
+            object.__getattribute__(self, "_rec").emit(
+                "in", "feed", o="synth", m="speaks", args=[code], result=found)
+        return found
+
+    def cast(self, facility, position, *a, **k):
+        real = object.__getattribute__(self, "_real")
+        found = self._record("cast", [facility, position],
+                             lambda: real.cast(facility, position, *a, **k))
+        if not _quiet():
+            object.__getattribute__(self, "_rec").emit(
+                "in", "feed", o="synth", m="cast", args=[facility, position],
+                result=found)
+        return found
+
+    def __getattr__(self, name):
+        return getattr(object.__getattribute__(self, "_real"), name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_real"), name, value)
+
+
+def _record_load_recording():
+    """``crew.play`` reads the pilot's announcement file from disk to know how
+    long it is (crew.py:1875). Record the length; replay has no such file."""
+    from ..atc import crew as crew_mod
+    real = crew_mod.load_recording
+
+    @functools.wraps(real)
+    def load(path, *a, **k):
+        rec = H.rec
+        if rec is None or _quiet():
+            return real(path, *a, **k)
+        name = Path(path).name
+        try:
+            with _inside_source():
+                audio, rate = real(path, *a, **k)
+        except BaseException as exc:
+            rec.emit("in", "feed", o="announcements", m="load", args=[name],
+                     exc=f"{type(exc).__name__}: {exc}")
+            raise
+        rec.emit("in", "feed", o="announcements", m="load", args=[name],
+                 result={"n": len(audio), "rate": rate})
+        return audio, rate
+
+    H.patch(crew_mod, "load_recording", load)
+
+
+def _replay_load_recording(cursor):
+    from ..atc import crew as crew_mod
+
+    def load(path, *a, **k):
+        ans = cursor.answer("feed", o="announcements", m="load",
+                            args=[Path(path).name])
+        if "exc" in ans:
+            raise B.FeedError(ans["exc"])
+        import numpy as np
+        info = ans["result"]
+        return np.zeros(int(info["n"]), dtype="float32"), info["rate"]
+
+    H.patch(crew_mod, "load_recording", load)
 
 
 # ---------------------------------------------------------------------------
@@ -1086,6 +1212,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
     install_fixes_record()
     install_simbrief_record()
     install_start_record()
+    _record_load_recording()
     H.patch(sys.modules["wilcoatc.engine"], "threading",
             _ThreadingProxy(make_record_thread()))
     undo_hash = seeding.install_hash_shim()
@@ -1237,8 +1364,56 @@ class FakeDevice:
 
 
 class FakeSynth:
-    def speak(self, *a, **k):
-        return types.SimpleNamespace(audio=None, sample_rate=16000)
+    """Replay (``cursor`` given): serves the recorded ``speak``/``speaks``/
+    ``cast`` answers, with silence of the recorded length, so the crew's
+    timing sees what the real voice gave. Recording a synthetic run (no
+    cursor): silence whose length follows the text, deterministically."""
+
+    def __init__(self, cursor=None):
+        self._cur = cursor
+
+    @staticmethod
+    def _silence(n):
+        import numpy as np
+        return np.zeros(int(n), dtype="float32")
+
+    def speak(self, text, *a, **k):
+        if self._cur is None:
+            rate = 16000
+            n = int(rate * max(0.5, len(text or "") / _FAKE_CHARS_PER_S))
+            return types.SimpleNamespace(text=text, audio=self._silence(n),
+                                         sample_rate=rate, voice_key="fake",
+                                         speaker="", duration_s=n / rate)
+        # The text is not matched: an edited pilot call changes what the
+        # engine says, and that must show as a different output, not a stop.
+        ans = self._cur.answer("feed", o="synth", m="speak")
+        if "exc" in ans:
+            kind, _, msg = str(ans["exc"]).partition(": ")
+            if kind == "VoicesMissing":
+                from ..audio.voices import VoicesMissing
+                raise VoicesMissing(Path(""))
+            raise B.FeedError(ans["exc"])
+        info = ans["result"]
+        return types.SimpleNamespace(
+            text=text, audio=self._silence(info["n"]),
+            sample_rate=info["rate"], voice_key=info["voice_key"],
+            speaker=info["speaker"], duration_s=info["duration_s"])
+
+    def speaks(self, code):
+        if self._cur is None:
+            return None
+        ans = self._cur.answer("feed", o="synth", m="speaks")
+        if "exc" in ans:
+            raise B.FeedError(ans["exc"])
+        return decode(ans["result"])
+
+    def cast(self, facility, position, *a, **k):
+        if self._cur is None:
+            return None
+        ans = self._cur.answer("feed", o="synth", m="cast")
+        if "exc" in ans:
+            raise B.FeedError(ans["exc"])
+        return decode(ans["result"])
 
     def __getattr__(self, attr):
         if attr.startswith("_"):
@@ -1312,7 +1487,7 @@ def build_headless_engine(config, navdb, *, cursor=None, header=None,
         undo.append((E, name, getattr(E, name)))
         setattr(E, name, value)
 
-    swap("Synthesizer", lambda *a, **k: FakeSynth())
+    swap("Synthesizer", lambda *a, **k: FakeSynth(cursor))
     swap("Recognizer", (lambda *a, **k: FakeRecognizer(cursor))
          if cursor else (lambda *a, **k: FakeRecognizer(None, stt_script)))
     for attr, cls_name in (("player", "RadioPlayer"), ("cabin", "CabinPlayer"),
@@ -1384,6 +1559,7 @@ class Replayer:
         install_fixes_replay(cursor)
         install_simbrief_replay(cursor)
         install_start_replay(cursor, rec)
+        _replay_load_recording(cursor)
         install_simconnect_replay(cursor, rec, hdr)
         H.patch(sys.modules["wilcoatc.engine"], "threading",
                 _ThreadingProxy(ReplayThread))

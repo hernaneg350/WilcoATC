@@ -308,7 +308,7 @@ for A1 and G1 and was not run against a real recording, only the field names wer
 
 ### 7.1 A1 only: the crew and the announcement library
 
-A1 is the first recording with the crew on for a whole flight; the harness has never run it (HI-21 to HI-24 in `docs/HARNESS_ISSUES.md`). Besides the checks above:
+A1 is the first recording with the crew on for a whole flight; the crew now runs under the harness on the synthetic flight (HI-21 to HI-24 in `docs/HARNESS_ISSUES.md`: the synthesiser's audio length and the announcement library's answers are recorded) but never with a real voice, `CabinPlayer` or GSX. Besides the checks above:
 
 1. Before the flight and again right after it, run the listing script in `SCENARIOS.md` (A1, Preconditions) on the announcements folder (`<data root>\announcements`) and on the
    `immersion.recordings_dir` folder if one is set. Keep the outputs as `recordings\A1\announcements.txt` (before) and `announcements_after.txt`; they must be identical. Do not add, remove or
@@ -348,6 +348,6 @@ Send, per scenario: the `.wreplay`, `<ID>.yaml`, the pristine `nav.sqlite` (or i
 8. C172 scenarios: the arrival code skips its unprompted first descent below 100 kt ground speed (`arrival.py:362-363,487-488`), so fly 100 kt or more; the speed
    restrictions it gives (210 kt, then 160 kt) are fixed numbers whatever the aeroplane (`arrival.py:136-137`); a SimBrief plan for a C172 is not confirmed to exist.
    Whether the recogniser hears an Argentine registration is not verified.
-9. A1: the crew has never run under the harness, `Synthesizer` is faked in replay and the announcement library is state outside the recording (HI-21 to HI-24); a crew
+9. A1: the crew has run under the harness only on the synthetic flight; the synthesiser's audio length and the announcement library are now recorded answers (HI-21 to HI-24), but the real voice, `CabinPlayer` and GSX cues are unverified; a crew
    difference between a replay and its recording is a harness finding, not a scenario failure. Every MSFS statement about the airliner, its pushback, its assistance
    options and its shut-down is UNVERIFIED until the flight is prepared with the tech lead. The only MSFS fact given by the user is Ctrl+E (automatic engine start).

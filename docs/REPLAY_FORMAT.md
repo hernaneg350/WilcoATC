@@ -57,7 +57,7 @@ Shapes added by the engine layer:
   kwargs, ret|exc}` for set_com/swap_com/set_squawk/pushback/connect/close.
 * `tx`: `{text, station{ident,position,mhz,facility,callsign}, atis,
   language}`. `ui`: `{ev, text, speaker, key, action, params}`. `radio_log`:
-  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}` (also `o=simbrief m=fetch`, args `[user]`, result the plan dataclass or `exc`; and `o=simfixes m=resolve`, args `[ident, region, kind]`, result `(lat, lon)` or null: the `.pln` fix resolver); `m` starting
+  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}` (also `o=synth m=speak|speaks|cast` (speak: result `{n, rate, voice_key, speaker, duration_s}`, the audio's length, never the audio), `o=announcements m=load` (length and rate of the pilot's file), `o=simbrief m=fetch`, args `[user]`, result the plan dataclass or `exc`; and `o=simfixes m=resolve`, args `[ident, region, kind]`, result `(lat, lon)` or null: the `.pln` fix resolver); `m` starting
   with `@` is a property read (player/cabin/microphone status are these).
 * Anything that happens *inside* a recorded boundary call or source call is
   part of that call: no separate `tx`/`ui`/`sim_write`/`feed`/`cmd` is recorded for it, and
@@ -103,7 +103,7 @@ rounded to 3 places).
    each worker body in a unit (the situation loop is excluded);
 5. proxies replace `engine.facilities, simground, simapproaches, simrunways,
    simtraffic, simvehicles, simdoors, simsystems, servicepoints, simwatch, gsx,
-   online, weather_provider, player, cabin, microphone`, the LLM provider and
+   online, weather_provider, announcements, player, cabin, microphone`, and a recording wrapper stands in for `engine.synth` (replay: `FakeSynth` serves the recorded lengths), the LLM provider and
    `recognizer.transcribe`; `brain.ground` and `crew.player` are re-pointed, and any other holder of a
    replaced object that is reachable from the engine is found by identity and re-pointed too;
 6. class-level wrappers on Engine (speak, emit, handle_text,

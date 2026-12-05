@@ -594,6 +594,80 @@ class BoundariesHI12(unittest.TestCase):
         self.assertEqual(got.runway_nodes, layout.runway_nodes)
 
 
+@need_engine
+class CrewHI21to24(unittest.TestCase):
+    """HI-21..24: the crew (first officer, cabin) under the harness, with the
+    synthesiser's audio length (HI-22) and the announcement library on disk
+    (HI-23) as recorded answers, and the immersion settings carried by the
+    header config (HI-24)."""
+
+    def setUp(self):
+        self.had_sf = sys.modules.get("soundfile")
+        self.addCleanup(self._restore_soundfile)
+
+    def _restore_soundfile(self):
+        if self.had_sf is None:
+            sys.modules.pop("soundfile", None)
+        else:
+            sys.modules["soundfile"] = self.had_sf
+
+    def config(self):
+        cfg = scenario.scenario_config()
+        cfg.immersion.enabled = True
+        cfg.immersion.copilot = True
+        cfg.immersion.cabin = True
+        return cfg
+
+    def test_the_whole_crew_flight_records_and_replays(self):
+        import numpy as np
+        from wilcoatc.paths import announcements_dir
+
+        # No decoder is installed here; a stand-in reads "a 1.5 s file".
+        sys.modules["soundfile"] = types.SimpleNamespace(
+            read=lambda path, **k: (np.zeros((24000, 1), dtype="float32"),
+                                    16000))
+
+        def prepare(engine):
+            folder = announcements_dir() / "Announcements"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "CaptainWelcome.wav").write_bytes(b"RIFF")
+
+        rec, db = scenario.record(None, config=self.config(), prepare=prepare)
+        crew = [i for i in rec.items if i["kind"] == "ui"
+                and i.get("ev") == "crew"]
+        self.assertGreaterEqual(len(crew), 10)
+        speakers = {i["speaker"] for i in crew}
+        self.assertTrue({"First officer", "Cabin manager"} <= speakers,
+                        speakers)
+        # The pilot's own file was picked and its length recorded (HI-23).
+        picks = [i for i in rec.items if i["kind"] == "feed"
+                 and i.get("o") == "announcements" and i["m"] == "pick"]
+        self.assertTrue(any(i["result"] for i in picks), "a recording was picked")
+        loads = [i for i in rec.items if i["kind"] == "feed"
+                 and i.get("o") == "announcements" and i["m"] == "load"]
+        self.assertEqual(loads[0]["result"], {"n": 24000, "rate": 16000})
+        self.assertTrue(any("CaptainWelcome" in i["text"] for i in crew))
+        # HI-22: the audio length of every rendered line is an answer.
+        speaks = [i for i in rec.items if i["kind"] == "feed"
+                  and i.get("o") == "synth" and i["m"] == "speak"]
+        self.assertGreater(len(speaks), 20)
+        self.assertTrue(all(i["result"]["n"] > 0 for i in speaks))
+        # Replay on a data root with no announcements folder and no decoder.
+        sys.modules.pop("soundfile", None)
+        rp = EH.Replayer(rec, EH.prepare_data_dir(db))
+        run = rp.run()
+        self.assertEqual(N.normalise(run, keep_time=True),
+                         N.normalise(rec, keep_time=True))
+        from wilcoatc.paths import data_root
+        self.assertFalse((data_root() / "announcements" / "Announcements"
+                          / "CaptainWelcome.wav").exists())
+        # HI-24: the immersion settings come from the header config.
+        import dataclasses
+        want = EH.decode(rec.header["config"])["immersion"]
+        self.assertEqual(dataclasses.asdict(rp.engine.config.immersion), want)
+        self.assertTrue(rp.engine.config.immersion.cabin)
+
+
 def prelude_state(d):
     d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
             altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,
