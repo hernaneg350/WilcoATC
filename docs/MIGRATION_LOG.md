@@ -226,3 +226,10 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - First real finding on Windows: HI-25. `python -m wilcoatc.replay record ...` segfaulted when `PYTHONHASHSEED` was not set (`replay/cli.py:28-31`, `os.execve`).
   Another agent made it run; per the user's relay, the difference from the working run is only that the launcher re-executes itself with `PYTHONHASHSEED=0`, skipped when the variable is already `0`.
   NOT yet confirmed: that nothing in the repo was edited (would change the recording commit). Asked the user for `git status` / `git diff --stat` on the Windows checkout.
+
+### P0.3 Scenario 0: first recording received and checked (2026-12-05, files via the queue)
+- Received `S0-console.wreplay` (42,253,927 bytes), `S0.yaml` (5,688 bytes), `nav.sqlite` (sha256 `89a3f155…7867b4d`, equal to the baseline), kept under `recordings/S0/` (untracked, not committed).
+- VERIFIED: `validate` prints `ok: 224770 items, complete` on the Mac too. Header: Windows 11, Python 3.12.10, hash pinned (`PYTHONHASHSEED=0`), navdb sha256 = baseline, 10 `stt` items (push to talk on SPACE works; "Lima Victor Sierra Kilo Yankee" was recognised, other words mis-heard e.g. "Chesna 172", "runway 70"), 11 `tx`, 2 `sim_write`, `state` items with `src: simconnect`.
+- NOT as planned: the recording used the user's regular config (not `S0.yaml`): profile airliner, callsign `LVSKY` (no hyphen), traffic, GSX, online weather and immersion all on. An unscripted rehearsal, not a golden.
+- Replay on the Mac DIVERGED at seq 10307 (HI-28). Header issues HI-26 (`source_kind manual` / `sim_attached false` despite SimConnect data) and HI-27 (`user_files` lists shipped files whose hashes differ from the repo's).
+- Next: record again with `S0.yaml` (traffic off), then replay twice. Ask the user for `git status` / `git diff --stat` on the Windows checkout (HI-27).
