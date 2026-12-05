@@ -182,3 +182,13 @@ immersion on; after: 13, replay identical including times. Unverified: real voic
 Docs only. `atc/lod.py` is pure (imports `logging`, `math`, `dataclasses`; no time, randomness, file or simulator); inputs are config, replayed
 state and recorded `simtraffic` queries, output goes out through compared `cmd` items. Marked ACCEPTED in HARNESS_ISSUES with the evidence.
 Final run for this series: `.venv/bin/python -m unittest discover -s tests -t .` gives 91 tests OK (baseline 72 + 19 new), synthetic golden unchanged.
+
+### P0.2 Harness hardening merged (commits 731c95f..2169c64, 2026-12-05)
+Harness agent fixed or assessed HI-01, 05, 06, 08, 09, 10, 11, 12, 15, 21 to 24 (see `docs/HARNESS_ISSUES.md`). Tech lead audit:
+all 8 commits touch only `wilcoatc/replay/`, `tests/` (one new file, no existing test changed) and `docs/`; no trailers;
+`.venv/bin/python -m unittest discover -s tests -t .` gives 91 tests, OK, 0 skipped; legacy code identical to `v2.0.0`.
+Fast-forwarded into `brain-migration`. Recording commit in `RECORDING_GUIDE.md` section 1 is now `2169c64` (was `b340362`).
+Unverified without Windows/SimConnect: payloads of simtraffic/simvehicles/simdoors/simsystems/servicepoints, unit lock held
+through `start()` vs a real device thread, real push-to-talk, LVAR, FSLTL, real synthesiser. The first recording tests them.
+Open: panel calls that change state (`atis_for`...) are `amb` and not replayed (HI-04); replay warns about user override
+files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot supply them.

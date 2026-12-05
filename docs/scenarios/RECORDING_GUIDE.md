@@ -31,20 +31,21 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is the branch `replay-harness`, commit `b340362` (VERIFIED: `git rev-parse` gives
-`v2.0.0 = b793f13`, `replay-harness = b340362`, and `git diff --stat v2.0.0 replay-harness` lists only
-`docs/REPLAY_FORMAT.md`, `tests/` and `wilcoatc/replay/`, so no legacy file differs). The tag `v2.0.0` alone has NO
-harness; `python -m wilcoatc.replay` would not exist there.
+"v2.0.0 plus the harness" is now `brain-migration` at commit `2169c64` (the last `[HARNESS]` commit). The old
+`replay-harness` commit `b340362` is OUT OF DATE: it lacks the hardening of HI-01 to HI-24
+(`docs/HARNESS_ISSUES.md`), and recordings made on it would not replay. VERIFIED: `git diff --stat v2.0.0 2169c64
+-- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`. The tag `v2.0.0` alone has NO
+harness. This commit also contains the plan and scenario docs; that is accepted (the harness fixes live only on
+`brain-migration`, and the legacy code is byte-identical).
 
 ```
 git fetch --all --tags
-git checkout b340362
-git status                 # must say: HEAD detached at b340362, nothing to commit
+git checkout 2169c64
+git status                 # must say: HEAD detached at 2169c64, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
-`brain-migration` also has the same legacy code (checked the same way), but record on `b340362` so the
-recording header names a commit that never contains the plan or my files.
+If the harness changes again, this commit is updated here first (tech lead), and earlier recordings are re-evaluated.
 
 ## 2. One-time setup
 
