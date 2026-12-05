@@ -31,10 +31,26 @@ def stable_hash(value) -> int:
     return int.from_bytes(hashlib.sha256(data).digest()[:8], "big", signed=True)
 
 
+def _loaded(name: str):
+    """The module, imported now if need be (HI-28). Patching only modules that
+    happen to be imported already left a replay started from the command line
+    (nothing but ``wilcoatc.replay`` imported yet) with no shim and no seeded
+    randomness, while the recording, which imports the engine first, had
+    both."""
+    mod = sys.modules.get(name)
+    if mod is None:
+        try:
+            import importlib
+            mod = importlib.import_module(name)
+        except ImportError:
+            return None
+    return mod
+
+
 def install_hash_shim(modules=HASH_SHIM_MODULES):
     patched = []
     for name in modules:
-        mod = sys.modules.get(name)
+        mod = _loaded(name)
         if mod is not None and "hash" not in mod.__dict__:
             mod.hash = stable_hash
             patched.append(mod)

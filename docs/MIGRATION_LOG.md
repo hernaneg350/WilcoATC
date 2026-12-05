@@ -250,3 +250,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### [HARNESS] HI-27 user_files (2026-12-05)
 - LF -> CRLF of this machine's `icao_callsigns.json` and `taxiway_words.csv` reproduces the Windows hashes exactly: the difference is line endings only.
 - `user_files` now hashes CRLF-normalised content and lists only files that differ from the shipped copy (`engine_hooks.py`). Tests: `UserFilesHI27` in `tests/test_replay_header.py`. NOT verified on a real new Windows recording.
+
+### [HARNESS] HI-28 replay not reproducible (2026-12-05)
+- Method: patched `Cursor.answer` to log every question, replayed S0 twice, diffed. Before: the two logs agree up to the first invented aircraft (seq 10307) and differ there (`SWA4960` vs `ACA360`, recording `SWA3423`).
+- Cause: `_install_randomness` / `install_hash_shim` patch only modules already imported; on the command line replay had imported none of the engine, so the seeded `Random` and the stable hash never applied (the recording had them). Fix: `seeding._loaded`. After: the two logs are identical (7,272 questions) and replay passes 10307.
+- Next divergence (same in both runs, seq 10346): an `amb`-started worker. Logged as HI-31, not fixed. S0 does NOT replay to the end. Python 3.12 vs 3.13 not tested (no 3.12 here).

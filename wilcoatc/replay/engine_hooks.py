@@ -530,9 +530,17 @@ def run_worker(item, cursor):
             del H.workers[i]
             w.run()
             return
+    near = [i for i in cursor.items[max(0, item.get("seq", 0) - 16):item.get("seq", 0)]
+            if i.get("amb") and i.get("kind") != "ui"]
+    hint = ""
+    if near:
+        hint = (f"; {len(near)} item(s) flagged amb sit just before it "
+                f"(seq {near[0]['seq']}..{near[-1]['seq']}): a thread outside "
+                "any unit (panel, status poll) probably started it, and "
+                "replay does not run such threads (HI-31)")
     raise cursor.fail(f"recorded worker {label!r} was never started by the "
-                      f"engine (pending: {[w._label for w in H.workers]})",
-                      item)
+                      f"engine (pending: {[w._label for w in H.workers]})"
+                      + hint, item)
 
 
 # ---------------------------------------------------------------------------
@@ -1328,7 +1336,7 @@ def _install_randomness(base: int):
     proxy = _RandomProxy(base)
     patched = []
     for name in RANDOM_MODULES:
-        mod = sys.modules.get(name)
+        mod = seeding._loaded(name)       # imported now if need be (HI-28)
         if mod is not None and getattr(mod, "random", None) is random:
             mod.random = proxy
             patched.append(mod)
