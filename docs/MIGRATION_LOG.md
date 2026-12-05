@@ -177,3 +177,8 @@ needed in replay; HI-24 checked and accepted (replay builds its config from the 
 Run: unittest discover gives 91 tests OK (90 + 1). Golden unchanged (it does not use the crew). Evidence before: 0 crew lines with
 immersion on; after: 13, replay identical including times. Unverified: real voices, real `CabinPlayer`, A1 itself, `soundfile` decoding
 (not installed in the venv; the test stands in for it).
+
+### [HARNESS] HI-09 Lod assessed, no change
+Docs only. `atc/lod.py` is pure (imports `logging`, `math`, `dataclasses`; no time, randomness, file or simulator); inputs are config, replayed
+state and recorded `simtraffic` queries, output goes out through compared `cmd` items. Marked ACCEPTED in HARNESS_ISSUES with the evidence.
+Final run for this series: `.venv/bin/python -m unittest discover -s tests -t .` gives 91 tests OK (baseline 72 + 19 new), synthetic golden unchanged.
