@@ -80,7 +80,7 @@ Do these in order. The reasons are in the right column.
 | 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Do not touch Settings in the panel during the run, and do not press any traffic button (spawn on runway, GSX vehicles, debug triggers). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
 | 6 | Set the hash seed, in the same shell you will launch from: PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`. | Pins set ordering; the header then says `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Also stops the launcher's `os.execve` re-exec (`cli.py:31-37`), which is unverified on Windows. |
 | 7 | Launch with the command in section 5. | |
-| 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. | |
+| 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
 | 9 | Stop cleanly: console `/quit`; panel modes: close the window or press Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2) |
 | 10 | Validate (section 7). Keep the terminal output as `recordings\<ID>\console.txt`. | |
 

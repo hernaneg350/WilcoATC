@@ -289,7 +289,7 @@ Steps (each one is a stop point):
    record cleanly. Result: one mode for every scenario, or a reason for two.
 7. SimBrief: pilot id set, the panel button loads a plan after start-up (never `load_on_start`, never `.pln`; HI-01, HI-15). Also: does the user's
    SimBrief have a C172 profile, and does it give a SID, a STAR and a step climb for a C172? (Open: G1, W3 and W6 need it.)
-8. Simulator side: add-ons that inject traffic (FSLTL, AIG) and GSX closed unless a scenario asks; how to force weather (W5); real-world daylight at
+8. Simulator side: do not click the panel's ATIS or briefing buttons during any recording (HI-04, user decision 2026-12-05); no override files in the data root (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`; user has none). Add-ons that inject traffic (FSLTL, AIG) and GSX closed unless a scenario asks; how to force weather (W5); real-world daylight at
    the field for the scenarios that depend on it (section 2.2).
 9. Transfer: how a finished recording, its config and its nav.sqlite copy get to the tech lead's machine.
 10. Rehearsal of the ritual (guide section 3, steps 1 to 10) on a 2-minute throwaway recording: record, stop cleanly, `validate`, then the tech lead
