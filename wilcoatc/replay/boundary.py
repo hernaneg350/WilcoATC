@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from .codec import decode, encode
+from .codec import Rich, decode, encode
 
 
 class BoundaryProxy:
@@ -48,7 +48,8 @@ class BoundaryProxy:
         rec = object.__getattribute__(self, "_r")
         name = object.__getattribute__(self, "_n")
         if attr in object.__getattribute__(self, "_p"):
-            rec.emit("in", "feed", o=name, m="@" + attr, args=[], result=value)
+            rec.emit("in", "feed", o=name, m="@" + attr, args=[],
+                     result=Rich(value))
             return value
         is_q = attr in object.__getattribute__(self, "_q")
         is_c = attr in object.__getattribute__(self, "_c")
@@ -70,7 +71,8 @@ class BoundaryProxy:
                              exc=f"{type(exc).__name__}: {exc}", **packed)
                 raise
             if is_q:
-                rec.emit("in", "feed", o=name, m=attr, result=result, **packed)
+                rec.emit("in", "feed", o=name, m=attr, result=Rich(result),
+                         **packed)
             else:
                 rec.emit("out", "cmd", o=name, m=attr, result=result, **packed)
             return result
@@ -126,6 +128,12 @@ class BoundaryStub:
                 packed = {"args": list(args)}
                 if kwargs:
                     packed["kwargs"] = kwargs
+                if recorded and "exc" in recorded:
+                    # The real command raised in the recording (HI-12): same
+                    # item, same exception for the engine to deal with.
+                    self._out.emit("out", "cmd", o=self._n, m=attr,
+                                   exc=recorded["exc"], **packed)
+                    raise FeedError(recorded["exc"])
                 self._out.emit("out", "cmd", o=self._n, m=attr,
                                result=recorded.get("result") if recorded else None,
                                **packed)

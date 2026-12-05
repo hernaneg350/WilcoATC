@@ -55,16 +55,58 @@ def _sort_key(item: Any) -> str:
     return repr(item)
 
 
-def encode(value: Any, lenient: bool = True) -> Any:
+class Rich:
+    """Marks a value (a boundary query's result) whose plain wilcoatc objects
+    must round-trip: an instance of a wilcoatc class that is not a dataclass
+    (``atc.ground.GroundLayout``, which ``SimGround.layout`` returns) is
+    stored as ``{"$o": class, "d": its attributes}`` instead of the lossy
+    ``$repr``. Arguments and other fields stay lenient, so recordings that do
+    not return such objects are byte-identical to before (HI-12)."""
+
+    def __init__(self, value: Any):
+        self.value = value
+
+
+def encode(value: Any, lenient: bool = True, rich: bool = False,
+           _path: tuple = ()) -> Any:
     """``value`` as something ``json.dumps`` accepts and :func:`decode` undoes.
 
     With ``lenient`` an object of unknown type becomes ``{"$repr": ...}``
     (decoded as that string) instead of raising.
     """
+    if isinstance(value, Rich):
+        return encode(value.value, lenient, True, _path)
+    if rich:
+        return _encode_rich(value, lenient, _path)
+    return _encode(value, lenient, False, _path)
+
+
+def _encode_rich(value, lenient, path):
+    if (not isinstance(value, (type, list, tuple, set, frozenset, dict))
+            and not dataclasses.is_dataclass(value)
+            and not isinstance(value, (enum.Enum, PurePath, _dt.datetime))
+            and hasattr(value, "__dict__")
+            and (type(value).__module__ or "").startswith(_TRUSTED_PREFIXES)):
+        if id(value) in path:
+            return {"$repr": f"<cycle {type(value).__name__}>"}
+        inner = path + (id(value),)
+        return {"$o": _qual(type(value)),
+                "d": {k: _encode(v, lenient, True, inner)
+                      for k, v in vars(value).items()}}
+    return _encode(value, lenient, True, path)
+
+
+def _encode(value: Any, lenient: bool, rich: bool, path: tuple) -> Any:
+    if rich:
+        def enc(v):
+            return _encode_rich(v, lenient, path)
+    else:
+        def enc(v):
+            return _encode(v, lenient, False, path)
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, enum.Enum):
-        return {"$e": _qual(type(value)), "v": encode(value.value, lenient)}
+        return {"$e": _qual(type(value)), "v": enc(value.value)}
     if isinstance(value, int):
         return int(value)
     if isinstance(value, float):
@@ -76,21 +118,21 @@ def encode(value: Any, lenient: bool = True) -> Any:
     if isinstance(value, (bytes, bytearray, memoryview)):
         return {"$b": bytes(value).hex()}
     if isinstance(value, list):
-        return [encode(v, lenient) for v in value]
+        return [enc(v) for v in value]
     if isinstance(value, tuple):
-        return {"$t": [encode(v, lenient) for v in value]}
+        return {"$t": [enc(v) for v in value]}
     if isinstance(value, (set, frozenset)):
         items = sorted(value, key=_sort_key)
-        return {"$s": [encode(v, lenient) for v in items],
+        return {"$s": [enc(v) for v in items],
                 "fz": isinstance(value, frozenset)}
     if isinstance(value, dict):
         if all(isinstance(k, str) and not k.startswith("$") for k in value):
-            return {k: encode(v, lenient) for k, v in value.items()}
-        return {"$d": [[encode(k, lenient), encode(v, lenient)]
+            return {k: enc(v) for k, v in value.items()}
+        return {"$d": [[enc(k), enc(v)]
                        for k, v in value.items()]}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {"$dc": _qual(type(value)),
-                "f": {f.name: encode(getattr(value, f.name), lenient)
+                "f": {f.name: enc(getattr(value, f.name))
                       for f in dataclasses.fields(value)}}
     if isinstance(value, PurePath):
         return {"$p": str(value)}
@@ -128,6 +170,11 @@ def decode(value: Any) -> Any:
             return value["$repr"]
         if "$e" in value:
             return _resolve(value["$e"])(decode(value["v"]))
+        if "$o" in value:
+            cls = _resolve(value["$o"])
+            obj = object.__new__(cls)
+            obj.__dict__.update({k: decode(v) for k, v in value["d"].items()})
+            return obj
         if "$dc" in value:
             cls = _resolve(value["$dc"])
             obj = object.__new__(cls)           # bypass __init__ and frozen

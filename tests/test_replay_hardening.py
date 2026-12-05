@@ -479,6 +479,121 @@ class UserFilesHI10(unittest.TestCase):
         self.assertEqual(rec.header["user_files"], {})
 
 
+def _dummy_args(fn):
+    import inspect
+    out = []
+    for prm in inspect.signature(fn).parameters.values():
+        if prm.default is prm.empty and prm.kind in (prm.POSITIONAL_ONLY,
+                                                     prm.POSITIONAL_OR_KEYWORD):
+            out.append("KTST")
+    return out
+
+
+@need_engine
+class BoundariesHI12(unittest.TestCase):
+    """HI-12: the boundary classification was only exercised for the objects
+    the synthetic flight reaches. Every listed member of every wired object
+    is called here on a real (disabled) object, recorded through the proxy and
+    served back by the stub on a second engine; values and exceptions must
+    match, and the members must exist."""
+
+    def calls(self, engine):
+        for attr, (queries, commands) in EH.BOUNDARIES.items():
+            real = getattr(engine, attr)
+            q, c, p = EH._members(real, queries, commands)
+            for name in q:
+                yield attr, name, "q"
+            for name in p:
+                yield attr, name, "p"
+            for name in c:
+                yield attr, name, "c"
+
+    def run_calls(self, engine, results):
+        for attr, name, kind in self.calls(engine):
+            obj = getattr(engine, attr)
+            try:
+                if kind == "p":
+                    value = getattr(obj, name)
+                else:
+                    fn = getattr(obj, name)
+                    real = getattr(getattr(obj, "_t", obj), name)
+                    value = fn(*_dummy_args(real))
+                results.append((attr, name, "ok", repr(EH.encode(value))))
+            except EH.core.Divergence:
+                raise
+            except Exception as exc:
+                results.append((attr, name, "exc", type(exc).__name__ if
+                                not isinstance(exc, EH.B.FeedError) else
+                                str(exc).split(":")[0]))
+
+    def test_every_listed_member_exists(self):
+        engine, _ = fresh_engine()
+        for attr, (queries, commands) in EH.BOUNDARIES.items():
+            real = getattr(engine, attr)
+            for name in list(queries) + list(commands):
+                self.assertTrue(hasattr(real, name), f"{attr}.{name}")
+
+    def test_all_wired_objects_round_trip(self):
+        engine, _ = fresh_engine()
+        out = io.StringIO()
+        rec = Recorder(out)
+        EH.H.rec = rec
+        self.addCleanup(setattr, EH.H, "rec", None)
+        self.addCleanup(EH.H.uninstall)
+        EH.wrap_record_boundaries(engine, rec)
+        recorded = []
+        self.run_calls(engine, recorded)
+        items = items_of(rec, out)
+        feeds = [i for i in items if i["kind"] == "feed"]
+        self.assertGreater(len(feeds), 60)
+        engine2, _ = fresh_engine()
+        out2 = io.StringIO()
+        rec2 = Recorder(out2)
+        EH.wrap_replay_boundaries(engine2, core.Cursor(items), rec2)
+        replayed = []
+        self.run_calls(engine2, replayed)
+        cmds = [i for i in items if i["kind"] == "cmd"]
+        self.assertGreater(len(cmds), 20)
+        self.assertEqual(N.normalise([i for i in items_of(rec2, out2)]),
+                         N.normalise(cmds))
+        self.assertEqual(len(recorded), len(replayed))
+        for a, b in zip(recorded, replayed):
+            if a[2] == "exc":
+                self.assertEqual(b[2], "exc", a)
+            else:
+                self.assertEqual(a, b)
+        objects = {i["o"] for i in items if i["kind"] in ("feed", "cmd")}
+        for want in ("simtraffic", "simvehicles", "simdoors", "simsystems",
+                     "servicepoints", "facilities"):
+            self.assertIn(want, objects)
+
+    def test_a_ground_layout_survives_the_round_trip(self):
+        # SimGround.layout returns an atc.ground.GroundLayout, a plain class:
+        # it used to be stored as its repr and replay got a string.
+        from wilcoatc.atc import ground
+        from wilcoatc.replay import boundary as B
+        points = [("t", 0, 0.0, 0.0), ("t", 0, 100.0, 0.0), ("t", 0, 200.0, 0.0)]
+        parkings = [(1, 0, 0, "", 1, 0, 90.0, 20.0, 0.0, 30.0)]
+        paths = [(ground.PATH_TAXI, 20.0, 0, 0, 0, 1, 0),
+                 (ground.PATH_TAXI, 20.0, 0, 0, 1, 2, 0)]
+        layout = ground.GroundLayout("KTST", 40.0, -100.0, points, parkings,
+                                     paths, ["A"])
+        target = types.SimpleNamespace(layout=lambda ident: layout)
+        out = io.StringIO()
+        rec = Recorder(out)
+        proxy = B.BoundaryProxy(target, "simground", rec, queries=["layout"])
+        proxy.layout("KTST")
+        items = items_of(rec, out)
+        stub = B.BoundaryStub("simground", core.Cursor(items),
+                              Recorder(io.StringIO()), queries=["layout"])
+        got = stub.layout("KTST")
+        self.assertIsInstance(got, ground.GroundLayout)
+        self.assertEqual(got.xy, layout.xy)
+        self.assertEqual(got.edges, layout.edges)
+        self.assertEqual(got.stands, layout.stands)
+        self.assertEqual(got.runway_nodes, layout.runway_nodes)
+
+
 def prelude_state(d):
     d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
             altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,

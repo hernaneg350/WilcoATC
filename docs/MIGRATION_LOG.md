@@ -155,3 +155,14 @@ override files) and its SimBrief/.pln/risk notes.
 Run: unittest discover gives 87 tests OK (83 + 4); the start test fails when `start` is not an entry point. Golden unchanged.
 Unverified (Windows only): real PTT, the LVAR bridge, FSLTL, the SimConnect attach inside `start`, that holding the unit lock for the whole
 of `start()` cannot deadlock against a real device thread (read: none of `start`'s callees waits on a unit).
+
+### [HARNESS] HI-12 boundary classification exercised for every wired object
+Harness only (`codec.py`, `boundary.py`, tests, docs). The test calls every listed member of every object in `BOUNDARIES` on the real
+disabled object through the record proxy, then on a second engine through the replay stub, and compares values, exceptions and the
+`cmd` stream. It found two real bugs: `simground.layout` returns a plain `GroundLayout` (`atc/ground.py:191`), recorded as a
+`$repr` string, so replay gave the engine a string where it expected the taxi network (only the synthetic flight, whose SimGround
+returns None, hid it); and a boundary command that raised in the recording did not raise in replay. New codec form `$o` (query
+results only, via `codec.Rich`; arguments and existing recordings encode as before) and the stub re-raises recorded command errors.
+Audit of what the engine reads from these objects that is not a listed member: only attributes (`ai_liveries`, `liveries`,
+`lod_models`, `viewer`, `user_object_id`, `motion`, `prefer_gsx`, `bridge`), which are forwarded to the real object in both modes.
+Run: unittest discover gives 90 tests OK (87 + 3). Golden unchanged. Not verified: payloads from a running simulator.

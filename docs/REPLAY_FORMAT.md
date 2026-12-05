@@ -33,7 +33,9 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
 * footer: `{"type":"footer","items":N,"sha256":...}`, sha256 over the item
   lines. Missing footer = truncated (readable, reported incomplete).
 * Values are codec-encoded (`codec.py`): `$t` tuple, `$s` set, `$b` bytes hex,
-  `$d` non-string-key dict, `$dc` dataclass, `$e` enum, `$f` nan/inf.
+  `$d` non-string-key dict, `$dc` dataclass, `$e` enum, `$f` nan/inf, `$o` (new, only in
+  results of boundary queries) an instance of a plain wilcoatc class as `{$o: class, d: attributes}`,
+  e.g. `atc.ground.GroundLayout`.
 
 ## Kinds
 in: `unit_begin` (driver: `tick`, `handle_text`, `handle_transmission`,
@@ -175,13 +177,13 @@ NOT verified, and known gaps:
   recogniser or provider objects (they are replaced by fakes in the synthetic
   runs; only their proxy code paths are shared).
 * The boundary classification (which methods are queries, commands or props)
-  was made from reading signatures in integrations/*, and the proxies were
-  only exercised for the objects the synthetic flight reaches (gsx, weather,
-  simwatch, online, simground, simapproaches, simrunways, devices). The rest
-  (simtraffic, simvehicles, simdoors, simsystems, servicepoints, facilities)
-  are wired but untested; the DLL-driven callbacks into them (`on_read`,
-  `on_frame`, `on_assigned`, ...) and the DispatchProc payloads (`raw_in`) are
-  evidence only: a callback from SimConnect into the engine is not replayed.
+  was made from reading signatures in integrations/*. Since HI-12 every wired
+  object is exercised on a real disabled object (record, then stub), but the
+  payloads of a RUNNING simulator for simtraffic, simvehicles, simdoors,
+  simsystems, servicepoints are not: the first recording is that test. The
+  DLL-driven callbacks into them (`on_read`, `on_frame`, `on_assigned`, ...) and
+  the DispatchProc payloads (`raw_in`) are evidence only: a callback from
+  SimConnect into the engine is not replayed (see below: assessed, HI-06).
 * Commands whose real implementation calls back into the engine (for example
   `simtraffic.sync` firing `on_swapped`) are stubbed in replay, so that
   callback's effect on engine state is not reproduced. Checked (HI-06): the
