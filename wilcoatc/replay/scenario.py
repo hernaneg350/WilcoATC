@@ -175,7 +175,7 @@ def record(out, *, serialize: bool = True, navdb_path=None, config=None,
             prepare(engine)
         (script_fn or script)(Driver(engine, clock, patch, stt))
     finally:
-        EH.close_recording()
+        EH.close_recording(by="quit")
         undo()
         patch.uninstall()
     if isinstance(stream, io.StringIO):

@@ -260,3 +260,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Authorised by the user ("Yes") after the subagent's first version was blocked by the permission classifier. That version's parent swallowed Ctrl+C in an unbounded loop; this one cannot be left unstoppable (first Ctrl+C: wait 10 s, second or timeout: terminate then kill).
 - `wilcoatc/replay/cli.py` (`_run_child`, `_reexec_if_needed`); POSIX path unchanged. Tests `tests/test_replay_reexec.py`. UNVERIFIED on real Windows.
 
+### [HARNESS] HI-29 graceful shutdown (2026-12-06)
+- Authorised by the user ("Yes"), implemented by the tech lead after the subagent's attempt was blocked. New `wilcoatc/replay/shutdown.py`; `engine_hooks.record_run`, `close_recording(by)`; footer `closed_by`; `validate`, `stop` and `finalize` commands (`cli.py`, `fileformat.finalize_file`). Item format unchanged; old footers still read.
+- Design point: no signal is swallowed. Each stop path ends as the `KeyboardInterrupt` the legacy code already handles; a watchdog closes the recording and ends the process when the main thread does not (a stop request must never be ignored).
+- UNVERIFIED on real Windows: console events, SIGBREAK. UNVERIFIED in the panel modes (uvicorn's own signal handling).
+

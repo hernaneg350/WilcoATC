@@ -81,7 +81,7 @@ Do these in order. The reasons are in the right column.
 | 6 | Set the hash seed, in the same shell you will launch from: PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`. | Pins set ordering; the header then says `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Also stops the launcher's `os.execve` re-exec (`cli.py:31-37`), which is unverified on Windows. |
 | 7 | Launch with the command in section 5. | |
 | 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
-| 9 | Stop cleanly: console `/quit`; panel modes: close the window or press Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2) |
+| 9 | Stop cleanly: console `/quit`; panel modes: Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. If nobody can reach the keyboard: `python -m wilcoatc.replay stop <file>` from another terminal (it creates `<file>.stop`; the recorder closes the file), or close the console window (Windows: UNVERIFIED). `validate` prints `closed by: <how>`; a footer without it was not written by the recorder and is not a clean stop. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2; `finalize` can close it into a new file, marked `closed_by: finalize`) |
 | 10 | Validate (section 7). Keep the terminal output as `recordings\<ID>\console.txt`. | |
 
 Do not commit recordings. Put them under `recordings\<ID>\` outside the repo or in an untracked folder.

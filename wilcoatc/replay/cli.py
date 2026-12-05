@@ -6,6 +6,10 @@ diff RUN GOLDEN          normalise RUN (a recording/replay output) and diff
                          against GOLDEN; exit 1 when they differ, never writes
 approve RUN GOLDEN       replace GOLDEN with RUN's normalised outbound stream
                          (the old golden is kept as GOLDEN.prev)
+stop FILE                ask a running recorder to close FILE (creates
+                         FILE.stop); needs no keyboard
+finalize FILE [-o OUT]   close a recording that has no footer, into a NEW
+                         file (closed_by: finalize); FILE is never modified
 record / replay / synth  need the engine's dependencies (numpy, PyYAML,
                          ruamel.yaml); see engine_hooks (not in this layer)
 
@@ -23,8 +27,8 @@ import sys
 import time
 
 from . import normalise as N
-from .fileformat import (FormatError, effective_source, open_text,
-                         read_file)
+from .fileformat import (FormatError, effective_source, finalize_file,
+                         open_text, read_file)
 
 
 #: how long the parent waits for its child to close the recording after the
@@ -101,6 +105,9 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("validate", "inspect"):
         s = sub.add_parser(name); s.add_argument("file")
+    s = sub.add_parser("stop"); s.add_argument("file")
+    s = sub.add_parser("finalize"); s.add_argument("file")
+    s.add_argument("-o", "--out", default="")
     for name in ("diff", "approve"):
         s = sub.add_parser(name)
         s.add_argument("run"); s.add_argument("golden")
@@ -110,7 +117,8 @@ def main(argv=None) -> int:
         s = sub.add_parser(name, add_help=False)
         s.add_argument("--no-serialize", action="store_true")
     a, extra = p.parse_known_args(argv)
-    if a.cmd in ("validate", "inspect", "diff", "approve") and extra:
+    if a.cmd in ("validate", "inspect", "diff", "approve", "stop",
+                 "finalize") and extra:
         p.error(f"unrecognized arguments: {' '.join(extra)}")
     a.rest = extra
 
@@ -124,7 +132,25 @@ def main(argv=None) -> int:
             print(f"source: {src['kind']} (from {src['from']}); header "
                   f"(initial source): {rec.header.get('source_kind')}, "
                   f"sim_attached {rec.header.get('sim_attached')}")
+            if rec.complete:
+                by = rec.footer.get("closed_by")
+                print(f"closed by: {by}" if by else
+                      "footer not written by the recorder (hand-made or "
+                      "older format): this is not proof of a clean stop")
             return 0 if rec.complete else 2
+        if a.cmd == "stop":
+            from . import shutdown
+            path = shutdown.stop_path(a.file)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("stop\n")
+            print(f"stop requested: {path} (the recorder removes it and "
+                  "closes the recording)")
+            return 0
+        if a.cmd == "finalize":
+            dst, n = finalize_file(a.file, a.out or None)
+            print(f"finalized {n} items -> {dst} (closed_by: finalize; the "
+                  "original is untouched)")
+            return 0
         if a.cmd == "inspect":
             rec = read_file(a.file)
             c = collections.Counter((i["dir"], i["kind"], bool(i.get("amb")))

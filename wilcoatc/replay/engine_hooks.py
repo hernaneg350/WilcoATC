@@ -46,7 +46,7 @@ from typing import Any
 
 from . import boundary as B
 from . import clock as C
-from . import core, seeding
+from . import core, seeding, shutdown
 from .codec import decode, encode
 from .fileformat import Recording, open_for_write, read_file
 from .recorder import Recorder
@@ -1252,11 +1252,16 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     return rec
 
 
-def close_recording():
+def close_recording(by=None):
+    """Write the footer. ``by`` says how the recording ended (``closed_by``):
+    the caller's reason, else the stop request's, else ``atexit`` (the
+    interpreter is going away and nobody closed it first)."""
+    shutdown.state.closing = True      # a repeated signal must not cut the footer
     rec = H.rec
     engine = _recording.pop("engine", None)
     if rec is not None and H.mode == "record":
         rec.footer_extra.update(final_source_fields(engine))
+        rec.footer_extra["closed_by"] = by or shutdown.state.reason or "atexit"
         rec.close()
         H.rec, H.mode = None, ""
         H.last_state.clear()
@@ -1266,6 +1271,31 @@ def close_recording():
             stream.close()
         except OSError:
             pass
+
+
+def record_run(out, run, **install_kw) -> int:
+    """Run ``run()`` (the application) with every stop path wired (HI-29) and
+    close the recording when it ends, saying how in the footer.
+
+    A stop is a ``KeyboardInterrupt`` in the main thread, as Ctrl+C always
+    was; the reason comes from the signal, console event or stop file that
+    raised it. Returns the exit code (130 after an interrupt)."""
+    stop = shutdown.install(
+        out, close=lambda why: close_recording(by=why),
+        is_closed=lambda: not (H.rec is not None and H.mode == "record"),
+        **install_kw)
+    reason, code = None, 0
+    try:
+        code = int(run() or 0)
+    except KeyboardInterrupt:
+        reason, code = stop.reason or "sigint", 130
+    except BaseException:
+        reason = "error"
+        raise
+    finally:
+        close_recording(by=reason or stop.reason or "quit")
+        stop.uninstall()
+    return code
 
 
 def install_record(out, *, serialize=True, seed=None, clock_fns=None,
@@ -1763,11 +1793,11 @@ def main(cmd, rest, *, serialize=True) -> int:
         from .. import cli
         _recording.pop("started", None)
         undo = install_record(a.out, serialize=serialize)
+        started = False
         try:
-            code = int(cli.main(app) or 0)
+            code = record_run(a.out, lambda: cli.main(app))
         finally:
             started = _recording.get("started")
-            close_recording()
             undo()
         if started:
             print(f"recorded -> {a.out}", file=sys.stderr)

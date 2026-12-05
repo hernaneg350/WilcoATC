@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import os
 import json
 import time as _time
 import zlib
@@ -225,3 +226,37 @@ def read_lines(lines: Iterable[str]) -> Recording:
 def read_file(path) -> Recording:
     with open_text(path) as handle:
         return read_lines(handle)
+
+
+def finalized_name(src) -> str:
+    """``x.wreplay`` -> ``x.finalized.wreplay``; ``x.wreplay.gz`` likewise."""
+    s = str(src)
+    gz = s.lower().endswith(".gz")
+    base = s[:-3] if gz else s
+    root, ext = os.path.splitext(base)
+    return f"{root}.finalized{ext}" + (".gz" if gz else "")
+
+
+def finalize_file(src, dst=None) -> tuple[str, int]:
+    """Close a recording that has no footer (the recorder was killed).
+
+    Writes a NEW file with every item that could be read and a footer saying
+    ``closed_by: finalize``; ``src`` is never modified. Refuses a file that
+    already has a footer. Returns (dst, item count)."""
+    rec = read_file(src)
+    if rec.complete:
+        raise FormatError("already has a footer; nothing to finalize")
+    dst = str(dst) if dst else finalized_name(src)
+    if os.path.abspath(dst) == os.path.abspath(str(src)):
+        raise FormatError("refusing to overwrite the source file")
+    stream = open_for_write(dst)
+    try:
+        w = Writer(stream, rec.header)
+        for item in rec.items:
+            w.write_item(item)
+        w.close({"closed_by": "finalize",
+                 "finalized_from": os.path.basename(str(src)),
+                 **({"read_note": rec.note} if rec.note else {})})
+    finally:
+        stream.close()
+    return dst, len(rec.items)
