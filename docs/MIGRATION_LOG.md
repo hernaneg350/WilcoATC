@@ -1,0 +1,85 @@
+# Migration log
+
+One entry per step: what, commit, replay result, decisions taken without the user.
+Read this first when resuming.
+
+## Open items
+
+- **OPEN-1 (harness must be extended; affects ATC decisions): `.pln` routes use `SimFixes`, which the harness does not record.**
+  Evidence: `engine.py:1803-1811` builds `SimFixes(self.config.sim.simconnect_dll)` when `config.sim.enabled`
+  and passes it to `atc/route.py:633 resolver`, which asks the simulator first and falls back to `nav.sqlite`
+  (navaids and airports only; "offline a `.pln` keeps its navaids and its airports and loses its intersections").
+  The resolved fixes become the route the brain, `RouteWatch` and `ArrivalWatch` read, so a replay without the
+  same answers can produce a different route and different ATC decisions. The SimBrief path (`apply_flight_plan`)
+  does not use `SimFixes`.
+  Decision (user, 2026-12-05): extend the harness (not now; in its own commit with its own entry, per the brief).
+  Until then scenarios load the plan from SimBrief from the panel after start-up, never from a `.pln`.
+- **OPEN-2 (harness gaps, user decided how to treat each):**
+  - live ADS-B thread (`engine.py:1445`, `integrations/adsb.py`) is not recorded: ADS-B is OFF in recordings (user: leave off);
+  - mid-session config changes (traffic toggle `engine.py:3523-3537`, Settings, `/flight`) are not recorded
+    (the config goes in the header once, `engine_hooks.py:591`);
+  - panel actions that are not entry points (`spawn_on_runway` `engine.py:2178`, `use_gsx_vehicles` `:2200`,
+    debug triggers `:2213`+): do not use them during a recording.
+- **OPEN-3 (harness audit, 2026-12-05; candidates for the same harness extension, only OPEN-3a is shown to matter):**
+  `BOUNDARIES` / `ENTRY_POINTS` / `DEVICES` are at `engine_hooks.py:60-122`. Compared with what `Engine.__init__`
+  builds (`engine.py:194-563`):
+  - **3a (verified) `Engine.start` is never run by replay**, so `RunwayCache(data_root()/"airports")` (`engine.py:3773`)
+    is state outside the recording: a stale or missing cache on disk changes runway data. Mitigation now: the
+    clean-start ritual in `RECORDING_GUIDE.md`. Fix: record what the cache returns, or record the header with it.
+  - **3b (verified) callbacks from SimConnect and from stubbed commands are not replayed**
+    (`docs/REPLAY_FORMAT.md` "NOT verified"): e.g. `simtraffic.sync` firing `on_swapped`.
+  - **3c (verified) `SimFixes` is not a boundary** (OPEN-1). No other `Sim*` class built in `Engine.__init__` is missing
+    from `BOUNDARIES` except `lod` (`atc/lod.py:187`, `engine.py:429`), whose effect on ATC decisions was not assessed.
+  - **3d (suspected, not assessed) threads outside `wilcoatc.engine`** are not wrapped as units:
+    `integrations/network.py`, `weather/metar.py`, `integrations/lvars.py`, `integrations/groundvehicles.py`,
+    `integrations/live_dry.py`, `audio/controllers.py`. Whether any feeds the brain without passing through a recorded
+    boundary needs reading each one.
+  - **3e (checked, fine) the real clock**: `time.localtime/gmtime/sleep` and `datetime` are virtualised
+    (`replay/clock.py:59-163`); `datetime.now` in `atis.py`, `svfr.py`, `afis.py` is covered by the module patch.
+    The `time.localtime()` calls in `crew.py:1549,3222,3409` go through the same patched `time` (not checked for
+    modules that did `from time import ...`).
+  - **3f (not assessed) user files on disk** read by the engine besides `nav.sqlite` and the airport cache:
+    `adsb_cache.json`, the announcement library (`engine.py:260`), config files. They matter only if they change a
+    decision.
+- **OPEN-4: seed-search script** for W2/W4 (replay a base recording with different `traffic.seed`, scan for the
+  wanted condition). Not built; to be a script outside `wilcoatc/replay/`. Untested: how often a changed seed makes
+  the replay diverge.
+  Update (user, 2026-12-05): the lenient replay mode is postponed; noted in W2/W4 as "might need building". Preferred design if
+  needed: headless injector run with static answers taken from the base recording by object+method+args, so query order does not matter.
+- **OPEN-5: derived recordings** (inject inbound items into a real recording, keep the engine's output as a golden
+  labelled "derived"). Proposal only; it needs a lenient replay mode, which is a harness change.
+- **OPEN-6 (user to check on their machine):** `python -m wilcoatc freq SAEZ` and `freq SABE` list DEL/GND/TWR/ATIS (and
+  SIDs, STARs, ILS where a scenario needs them); the controller speaks English there; no region is pinned; SAEZ runway
+  numbers for W5; G5 (AFIS) deferred, no suitable airport.
+
+## Plan discrepancies found by the Scenario agent (Phase 0.2), to resolve before they are acted on
+
+Source: `docs/scenarios/SCENARIOS.md` section 8. None of these changes a step before Phase 3.
+
+1. (checked) Phase 3's dead-field list is wrong for at least four names. `contacted` is read (`session.py:540`),
+   `ifr_setting` is read (`engine.py:1613`), `log` and `last_clearance` are read through `getattr(session, ...)`
+   (`atc/crew.py:2243-2248`), which a plain `session.X` grep does not see. Phase 3 must use the all-alias scan and also
+   search `getattr`/`setattr` strings.
+2. (agent claim, not checked) H4 ordering: `_congested` runs before `respond`, not after.
+3. (agent claim, not checked) H5: the readback clock restarts while the line is busy, not at the end of playback.
+4. (agent claim, not checked) `traffic.py`'s 27 `.phase` writes are on AI `Flight.phase`, not on `FlightSession`.
+5. (agent claim, not checked) A fifth `brain.traffic` read at `arrival.py:977`; the brain also reads `brain.sim_traffic`.
+6. (checked) `ArrivalWatch` keeps `_star_logged` (`arrival.py:221`), so "keeps nothing itself" (4.6) is false.
+7. (partly checked) `Phase.PUSHBACK` and `Phase.PARKED` are read (`checklist.py:741,754`, `engine.py:724`); that they are
+   never assigned is the agent's claim.
+
+## Decisions by the user (2026-12-05)
+
+- Airports: SAEZ (EZE) and SABE (AEP) for all scenarios. Argentina is ICAO; the ICAO/FAA differences are not to be
+  analysed further, replay is the net for what we did not foresee.
+- Mic input by default (the recording stores the recognised text as an `stt` item, no audio); typed input only where
+  exact timing matters (W1).
+- W2/W4 become reproducible by a seed search (OPEN-4), then flown with the found seed.
+- ATIS: same thing as the code's ATIS; settled.
+- Work in a worktree for now (`.claude/worktrees/scenarios-fork-a`, branch `scenarios-fork-a`, cut from `brain-migration`).
+
+## Steps
+
+### P0.2 Scenario suite: in progress
+`docs/scenarios/SCENARIOS.md` and `RECORDING_GUIDE.md` written by the Scenario agent, being revised for the decisions
+above. Not committed. Baseline: `.venv/bin/python -m unittest discover -s tests -t .` gives 72 tests, OK, 0 skipped.
