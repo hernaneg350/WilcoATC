@@ -211,3 +211,9 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
   (`cli.py:416`). The row's position was labelled "Approach" by the sender, who says it was inferred: UNVERIFIED, the raw `freq SAEF` table (Kind column) is still wanted.
   VERIFIED (code, `navdata/db.py:1866-1880`): inside a FIR boundary `center_station` always returns a centre with a frequency, sourced or invented. So W6 has a centre,
   on an invented frequency the user must tune by hand (134.750). It does NOT cover a centre with a published frequency; that stays with the new DEL/DEP/CTR scenario (airport pair still open).
+
+### P0.3 Scenario 0 step 4: nav database baseline (2026-12-05, via the agent queue, message 4)
+- `nav.sqlite` is at `data/navdata/nav.sqlite` inside the repo checkout on the Windows machine (so the data root is the repo folder), HEAD `6152127` confirmed.
+- 21,823,488 bytes, modified 2026-12-05 20:35, sha256 `89a3f1557a523a74ed188d0f3e4455f9dc6ca5201adadada7369750607867b4d`.
+- Built locally by `wilcoatc setup` from the CSVs in `data/navdata`: a rebuild on the Mac would not necessarily give the same bytes, so the file itself must travel (step 9).
+- This hash is the baseline only. Each recording still needs its own pristine copy made BEFORE launch (guide step 4), because the engine can rewrite the file in a session.
