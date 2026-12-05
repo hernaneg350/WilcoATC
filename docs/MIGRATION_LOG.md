@@ -5,7 +5,7 @@ Read this first when resuming.
 
 ## Open items
 
-- **OPEN-1 (harness must be extended; affects ATC decisions): `.pln` routes use `SimFixes`, which the harness does not record.**
+- **OPEN-1 (FIXED by the HI-01 harness commit below; harness must be extended; affects ATC decisions): `.pln` routes use `SimFixes`, which the harness does not record.**
   Evidence: `engine.py:1803-1811` builds `SimFixes(self.config.sim.simconnect_dll)` when `config.sim.enabled`
   and passes it to `atc/route.py:633 resolver`, which asks the simulator first and falls back to `nav.sqlite`
   (navaids and airports only; "offline a `.pln` keeps its navaids and its airports and loses its intersections").
@@ -121,3 +121,15 @@ mapping disabled). The synthetic golden is unchanged (nothing in it is ambient).
 Observation for the user (HI-04, not fixed here): the panel calls `engine.atis_for` / `weather_for` / `load_flight_plan` from web
 threads (`web/server.py:555,2015,996`); `atis_for` can change engine state, and those calls are now `amb`, i.e. not replayed.
 `load_flight_plan` is handled in the HI-15 commit.
+
+### [HARNESS] HI-01 SimFixes recorded and replayed (closes OPEN-1)
+Harness only. `load_route_text` builds `SimFixes` on demand (`engine.py:1807`) and `atc/route.py:644` asks it for every fix the file
+does not place. `engine_hooks.install_fixes_record/replay` patch `integrations.fixes.SimFixes`: record wraps the real object and
+stores each answer as `feed simfixes/resolve`; replay serves them. `.pln` loading is therefore replayable; the SimBrief-only
+workaround in the scenarios can be dropped (the format is unchanged, a new `o` value only).
+Prerequisite found while testing: with `sim.enabled` true (the real recording's setting) replay's ticks ran `attach_simulator`
+(`_watch_simulator`, `engine.py:1351-1394`) which built a real `SimConnectSource` and tried to connect; on Windows that would have
+reached a running simulator. Replay now substitutes a fake (`install_simconnect_replay`) that answers connect/close from the
+recording and, when connect succeeded, serves the recorded state frames.
+Run: unittest discover gives 82 tests OK (80 + 2); the HI-01 test fails with the new hooks removed. Golden unchanged.
+Unverified: the real `SimFixes`/DLL path, Windows.

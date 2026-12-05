@@ -6,7 +6,7 @@ Sources: `docs/REPLAY_FORMAT.md` "NOT verified", the Scenario agent's report, th
 
 | ID | Issue | Status |
 |----|-------|--------|
-| HI-01 | `.pln` routes use `SimFixes` (`engine.py:1803-1811`), not a recorded boundary; its answers decide the route, so a replay can change ATC decisions. | OPEN (user: extend the harness). Workaround: SimBrief only |
+| HI-01 | `.pln` routes use `SimFixes` (`engine.py:1803-1811`), not a recorded boundary; its answers decide the route, so a replay can change ATC decisions. | FIXED. Every `SimFixes` the engine builds is wrapped; each `fixes(ident, region, kind)` answer is a `feed` item `o=simfixes m=resolve`; replay serves them. `.pln` routes are now safe to record. Test: `tests/test_replay_hardening.py::SimFixesHI01` (fails with the hooks off: the route loses ALPHA/BRAVO). Also found and fixed here: with `sim.enabled` replay's ticks built a REAL `SimConnectSource` (`engine.py:1277`); replay now builds a fake that answers `connect`/`close` from the recording. |
 | HI-02 | Live ADS-B thread (`engine.py:1445`) is not recorded; replay would start the real feed. | WORKAROUND: ADS-B off |
 | HI-03 | Mid-session config changes (traffic toggle `engine.py:3523-3537`, Settings, `/flight`) are not recorded; only the header snapshot is. | WORKAROUND: never change config in a recording; H9 stays unverified by recordings |
 | HI-04 | Panel actions that are not entry points (`spawn_on_runway` `engine.py:2178`, GSX vehicles `:2200`, debug triggers `:2213`+) are lost on replay. | WORKAROUND: do not use them |

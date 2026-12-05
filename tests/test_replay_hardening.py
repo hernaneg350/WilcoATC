@@ -211,5 +211,69 @@ class CallbacksAndThreadsHI06HI08(unittest.TestCase):
         self.assertNotIn("the panel says hello", "".join(N.normalise(rec)))
 
 
+PLN = """<?xml version="1.0" encoding="UTF-8"?>
+<SimBase.Document Type="AceXML" version="1,0"><FlightPlan.FlightPlan>
+<DepartureID>KTST</DepartureID><DestinationID>KDST</DestinationID>
+<FPType>IFR</FPType><CruisingAlt>24000</CruisingAlt>
+<ATCWaypoint id="ALPHA"><ATCWaypointType>Intersection</ATCWaypointType>
+<ICAO><ICAORegion>K1</ICAORegion><ICAOIdent>ALPHA</ICAOIdent></ICAO></ATCWaypoint>
+<ATCWaypoint id="BRAVO"><ATCWaypointType>Intersection</ATCWaypointType>
+<ICAO><ICAORegion>K1</ICAORegion><ICAOIdent>BRAVO</ICAOIdent></ICAO></ATCWaypoint>
+</FlightPlan.FlightPlan></SimBase.Document>"""
+
+
+class _FakeSimFixes:
+    """What a running simulator would answer for two intersections the
+    database does not have."""
+    POS = {"ALPHA": (40.2, -99.8), "BRAVO": (40.4, -99.5)}
+
+    def __init__(self, dll_path=""):
+        pass
+
+    def __call__(self, ident, region, kind):
+        return self.POS.get(ident)
+
+
+@need_engine
+class SimFixesHI01(unittest.TestCase):
+    """HI-01: a .pln route is placed by SimFixes (engine.py:1807), whose
+    answers decide the route; replay asked the simulator (nobody) instead."""
+
+    def test_pln_route_replays_with_the_recorded_fixes(self):
+        from wilcoatc.integrations import fixes
+        original = fixes.SimFixes
+        cfg = scenario.scenario_config()
+        cfg.sim.enabled = True
+        routes = {}
+
+        def flow(d):
+            prelude(d)
+            routes["record"] = d.e.load_route_text(PLN)
+            d.tick(2)
+
+        fixes.SimFixes = _FakeSimFixes
+        try:
+            rec, db = scenario.record(None, script_fn=flow, config=cfg)
+        finally:
+            fixes.SimFixes = original
+        feeds = [(i["args"], i["result"]) for i in rec.items
+                 if i["kind"] == "feed" and i.get("o") == "simfixes"]
+        self.assertEqual([a[0][0] for a in feeds[:2]], ["ALPHA", "BRAVO"])
+        self.assertEqual(feeds[0][1], {"$t": [40.2, -99.8]})
+        self.assertIn("ALPHA", routes["record"])
+        run = replay_of(rec, db)
+        self.assertEqual(N.normalise(run), N.normalise(rec))
+        self.assertIs(fixes.SimFixes, original)
+
+    def test_replay_without_the_recorded_answers_would_lose_the_fixes(self):
+        # What the old replay did: the real SimFixes finds no simulator and
+        # the database has no intersections, so the route changes.
+        from wilcoatc.atc.route import from_pln, resolver
+        engine, _ = fresh_engine()
+        lost = from_pln(PLN, resolver(engine.navdb, None))
+        kept = from_pln(PLN, resolver(engine.navdb, _FakeSimFixes()))
+        self.assertNotEqual(lost.described(), kept.described())
+
+
 if __name__ == "__main__":
     unittest.main()

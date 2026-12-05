@@ -55,7 +55,7 @@ Shapes added by the engine layer:
   kwargs, ret|exc}` for set_com/swap_com/set_squawk/pushback/connect/close.
 * `tx`: `{text, station{ident,position,mhz,facility,callsign}, atis,
   language}`. `ui`: `{ev, text, speaker, key, action, params}`. `radio_log`:
-  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}`; `m` starting
+  `{rk, fields}`. `feed`/`cmd`: `{o, m, args, kwargs, result|exc}` (also `o=simfixes m=resolve`, args `[ident, region, kind]`, result `(lat, lon)` or null: the `.pln` fix resolver); `m` starting
   with `@` is a property read (player/cabin/microphone status are these).
 * Anything that happens *inside* a recorded boundary call or source call is
   part of that call: no separate `tx`/`ui`/`sim_write`/`feed`/`cmd` is recorded for it, and
@@ -96,7 +96,8 @@ rounded to 3 places).
    replaced object that is reachable from the engine is found by identity and re-pointed too;
 6. class-level wrappers on Engine (speak, emit, handle_text,
    _handle_transmission, _one_tick, stop, the entry points, `__init__`),
-   `RadioLog.write` (only for `logs.RADIO`), and SimConnectSource/ManualSource
+   `RadioLog.write` (only for `logs.RADIO`), `integrations.fixes.SimFixes` (record: wrapped; replay: served),
+   and in replay `engine.SimConnectSource` (a fake: replay never reaches a simulator), and SimConnectSource/ManualSource
    (read, read_now, set_com, swap_com, set_squawk, pushback, connect, close);
 7. CLI replay re-execs with PYTHONHASHSEED=0 (`--no-reexec` disables).
 All are removed again by the undo function; with the recorder off none is

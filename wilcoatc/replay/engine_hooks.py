@@ -651,6 +651,78 @@ def _repoint_aliases(engine, swapped, depth: int = 3) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# objects the engine builds on demand and calls (not attributes of the engine)
+# ---------------------------------------------------------------------------
+
+
+class _RecordedFixes:
+    """``SimFixes`` as ``Engine.load_route_text`` builds it (engine.py:1807)
+    and ``atc.route.resolver`` calls it: ``fixes(ident, region, kind)`` gives
+    (lat, lon) or None, and decides where a ``.pln`` route goes (HI-01). Each
+    answer is a ``feed`` item (``o="simfixes"``, ``m="resolve"``); what the
+    simulator does to produce it is not."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def __call__(self, ident, region, kind):
+        rec = H.rec
+        if rec is None or _quiet():
+            return self._real(ident, region, kind)
+        args = [ident, region, kind]
+        with _inside_source():
+            try:
+                found = self._real(ident, region, kind)
+            except BaseException as exc:
+                rec.emit("in", "feed", o="simfixes", m="resolve", args=args,
+                         exc=f"{type(exc).__name__}: {exc}")
+                raise
+        rec.emit("in", "feed", o="simfixes", m="resolve", args=args,
+                 result=found)
+        return found
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class _ReplayFixes:
+    """Replay's ``SimFixes``: answers from the recording, never the simulator."""
+
+    def __init__(self, cursor, *_a, **_k):
+        self._cur = cursor
+
+    def __call__(self, ident, region, kind):
+        ans = self._cur.answer("feed", o="simfixes", m="resolve",
+                               args=[ident, region, kind])
+        if "exc" in ans:
+            raise B.FeedError(ans["exc"])
+        return decode(ans.get("result"))
+
+
+def install_fixes_record():
+    """Record every ``SimFixes`` the engine builds."""
+    from ..integrations import fixes
+    real_cls = fixes.SimFixes
+    H.patch(fixes, "SimFixes", lambda *a, **k: _RecordedFixes(real_cls(*a, **k)))
+
+
+def install_simconnect_replay(cursor, out, header):
+    """With ``sim.enabled`` the engine's ticks build a real
+    ``SimConnectSource`` and connect it (``attach_simulator``, engine.py:1277,
+    from ``_watch_simulator``). Replay must never reach a simulator, so that
+    name in the engine module builds a fake that answers ``connect``/``close``
+    from the recording and serves the recorded state frames."""
+    E = sys.modules["wilcoatc.engine"]
+    hdr = dict(header, source_kind="simconnect", sim_attached=False)
+    H.patch(E, "SimConnectSource", lambda *a, **k: FakeSource(cursor, out, hdr))
+
+
+def install_fixes_replay(cursor):
+    from ..integrations import fixes
+    H.patch(fixes, "SimFixes", lambda *a, **k: _ReplayFixes(cursor))
+
+
+# ---------------------------------------------------------------------------
 # record: header, install, close
 # ---------------------------------------------------------------------------
 
@@ -761,6 +833,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
     install_observers()
     install_drivers()
     install_source_seam()
+    install_fixes_record()
     H.patch(sys.modules["wilcoatc.engine"], "threading",
             _ThreadingProxy(make_record_thread()))
     undo_hash = seeding.install_hash_shim()
@@ -844,7 +917,10 @@ class FakeSource:
         return bool(self._fields.get("connected", True))
 
     def connect(self):
-        return self._write("connect", (), {}, True)
+        ok = self._write("connect", (), {}, True)
+        if ok and self._kind == "simconnect":
+            self._sim = object()        # a connected link has a handle
+        return ok
 
     def close(self):
         return self._write("close", (), {}, None)
@@ -1052,6 +1128,8 @@ class Replayer:
         self._undo_random = _install_randomness(hdr.get("seed", 0))
         self._undo_hash = seeding.install_hash_shim()
         install_observers()
+        install_fixes_replay(cursor)
+        install_simconnect_replay(cursor, rec, hdr)
         H.patch(sys.modules["wilcoatc.engine"], "threading",
                 _ThreadingProxy(ReplayThread))
         from ..navdata.db import NavDB
