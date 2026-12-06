@@ -311,3 +311,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - The code of commit `3eef22d` is reverted (`wilcoatc/replay/boundary.py`, `cli.py`, `engine_hooks.py`, `scenario.py`, `taps.py` deleted, tests `TapsHI33`, `docs/REPLAY_FORMAT.md`); the earlier log entries stay as history. The guide's tap sentence is removed. HI-31 and HI-32 are untouched.
 - The stage 2 agent (happy-path MSFS mock) was stopped by the user before it changed anything (clean tree); it will be restarted without any tap work.
 
+
+- Recording commit in `RECORDING_GUIDE.md` section 1 is now `19477ff` (HI-33 removed; 149 tests).
