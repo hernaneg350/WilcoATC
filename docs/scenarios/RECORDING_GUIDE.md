@@ -31,12 +31,12 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is now `brain-migration` at commit `3eef22d` (the last `[HARNESS]` commit; later commits only add docs). Earlier recording commits (`b340362`, `2169c64`, `6152127`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 3eef22d -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 158 tests pass. The tag `v2.0.0` alone has NO harness.
+"v2.0.0 plus the harness" is now `brain-migration` at commit `19477ff` (the last `[HARNESS]` commit; later commits only add docs). Earlier recording commits (`b340362`, `2169c64`, `6152127`, `3eef22d`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 19477ff -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 149 tests pass. The tag `v2.0.0` alone has NO harness.
 
 ```
 git fetch --all --tags
-git checkout 3eef22d
-git status                 # must say: HEAD detached at 3eef22d, nothing to commit
+git checkout 19477ff
+git status                 # must say: HEAD detached at 19477ff, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
