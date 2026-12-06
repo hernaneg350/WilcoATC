@@ -357,3 +357,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - NOT as planned: the header config is the user's old settings for the flight (callsign `LVSKY`, profile `airliner`, ifr false, GSX, online weather, immersion on); only `traffic.seed` carries the edit. The committed `S0.yaml` edits (callsign, ifr, profile) were not in the file used. The plan loaded from SimBrief may have replaced the callsign later; not checked.
 - HI-25 (launcher child process on Windows) is therefore still unverified. HI-29 `sigint` on Windows IS verified by this footer (a clean stop on Ctrl+C). HI-30 gzip is verified on a real recording.
 - Replay: DIVERGES at item 41961, 3 of 3 runs, same place: HI-37. No run reached the end, so the double-replay comparison could not be done. Runs are under `recordings/S0/runs/` (untracked).
+
+- HI-37 narrowed (2026-12-06): see the row. Not a background thread; the invented-traffic queue is the likely difference (empty in replay, non-empty live). Cause of that difference open. The first hypothesis (a background thread) was wrong and is corrected in the HI-37 row.
