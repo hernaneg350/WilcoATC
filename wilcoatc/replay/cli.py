@@ -112,7 +112,7 @@ def main(argv=None) -> int:
         s = sub.add_parser(name)
         s.add_argument("run"); s.add_argument("golden")
         s.add_argument("--keep-time", action="store_true")
-    for name in ("record", "replay", "synth", "taps"):
+    for name in ("record", "replay", "synth"):
         # Their own options (-o, --navdb, ...) are parsed by engine_hooks.
         s = sub.add_parser(name, add_help=False)
         s.add_argument("--no-serialize", action="store_true")

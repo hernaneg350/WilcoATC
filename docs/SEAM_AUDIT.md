@@ -185,7 +185,7 @@ Written after doing stage 1 of section 5. Facts carry file:line; the rest of thi
 ### 8.1 What was done
 - HI-31: `Engine.weather_for` and `Engine.atis_for` are recorded and replayed entry points (class D). `begin_transmission`, `end_transmission`, `_watch_transmission` were checked and left alone (reasons in HI-31).
 - HI-32: header field `seam` (2 for new recordings; absent = 1 = the old behaviour, replay of such a file is unchanged). `engine_hooks.RUN_REAL` lists the class-B members that replay runs for real at seam 2. There are TWO: `online.enabled` and `simtraffic.has_detailed`.
-- HI-33: `record --tap-internal` and `python -m wilcoatc.replay taps FILE` (see HARNESS_ISSUES).
+- HI-33 (`record --tap-internal` and the `taps` tool) was REMOVED on 2026-12-06 by user decision: no tap flag of any kind, in any way.
 
 ### 8.2 Where the staging in section 5 is wrong
 1. "Step 1 changes only `BOUNDARIES`: the 119.7k B feeds disappear" (section 5 last paragraph; summary 10; section 4) does not hold. A class-B query is a pure read of the object's own fields, but replay never fills those fields: commands on a boundary object are stubbed in replay (`boundary.py:125-141`: the stub emits the recorded `cmd` and returns the recorded result, it never calls the target), so `attach`, `sync`, `open`, `register`... never run, and the SimConnect dispatch callbacks (`on_assigned`, `on_refused`, `on_read`, `on_frame`, `on_reading`, `on_aircraft`) are not recorded. "Tap commands, run the object for real" is only possible if the commands run for real too, and they need a DLL, which replay does not have. That is stage 2 (the raw DLL tier and a fake DLL), not stage 1.

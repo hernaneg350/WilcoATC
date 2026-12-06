@@ -8,12 +8,6 @@ item (args and result). ``props`` are attribute reads recorded as inbound
 feed items with ``m="@name"``. Everything else is forwarded unrecorded, and
 attribute writes are forwarded to the target.
 
-A member can also be *tapped* (HI-33, ``record --tap-internal``): it is
-forwarded to the real object exactly as an unlisted member is, and its answer
-is additionally written as a ``tap`` item (direction ``ctl``). Replay and the
-golden ignore ``tap`` items; ``python -m wilcoatc.replay taps`` compares them
-with what a replay computed for the same call.
-
 Replay mode: :class:`BoundaryStub` has the same surface but no real object.
 Queries are answered from the recording through a :class:`~.core.Cursor`
 (strictly in order; a mismatch raises ``Divergence``); commands append to the
@@ -31,8 +25,7 @@ from .codec import Rich, decode, encode
 class BoundaryProxy:
     def __init__(self, target: Any, name: str, recorder, *,
                  queries: Iterable[str] = (), commands: Iterable[str] = (),
-                 props: Iterable[str] = (), quiet=None,
-                 taps: Iterable[str] = (), tap_props: Iterable[str] = ()):
+                 props: Iterable[str] = (), quiet=None):
         # ``quiet``: a callable that says whether a boundary call is already
         # open on this thread. What happens inside one is part of that call
         # (a stubbed ``sync`` that fires ``on_swapped``, which calls another
@@ -45,8 +38,6 @@ class BoundaryProxy:
         object.__setattr__(self, "_q", frozenset(queries))
         object.__setattr__(self, "_c", frozenset(commands))
         object.__setattr__(self, "_p", frozenset(props))
-        object.__setattr__(self, "_tq", frozenset(taps))
-        object.__setattr__(self, "_tp", frozenset(tap_props))
 
     def __getattr__(self, attr: str):
         t = object.__getattribute__(self, "_t")
@@ -60,25 +51,6 @@ class BoundaryProxy:
             rec.emit("in", "feed", o=name, m="@" + attr, args=[],
                      result=Rich(value))
             return value
-        if attr in object.__getattribute__(self, "_tp"):
-            rec.emit("ctl", "tap", o=name, m="@" + attr, args=[],
-                     result=Rich(value))
-            return value
-        if attr in object.__getattribute__(self, "_tq") and callable(value):
-            def tapped(*args, **kwargs):
-                packed = {"args": list(args)}
-                if kwargs:
-                    packed["kwargs"] = kwargs
-                try:
-                    result = value(*args, **kwargs)
-                except BaseException as exc:
-                    rec.emit("ctl", "tap", o=name, m=attr,
-                             exc=f"{type(exc).__name__}: {exc}", **packed)
-                    raise
-                rec.emit("ctl", "tap", o=name, m=attr, result=Rich(result),
-                         **packed)
-                return result
-            return tapped
         is_q = attr in object.__getattribute__(self, "_q")
         is_c = attr in object.__getattribute__(self, "_c")
         if not (is_q or is_c) or not callable(value):
@@ -117,9 +89,7 @@ class FeedError(RuntimeError):
 class BoundaryStub:
     def __init__(self, name: str, cursor, out, *, queries: Iterable[str] = (),
                  commands: Iterable[str] = (), props: Iterable[str] = (),
-                 attrs: dict | None = None, target: Any = None,
-                 taps: Iterable[str] = (), tap_props: Iterable[str] = (),
-                 tap=None):
+                 attrs: dict | None = None, target: Any = None):
         # ``target``: an object that keeps what is not a query, command or
         # prop (plain attributes the engine set on it). Replay never calls its
         # listed methods, so a real one built disabled is harmless.
@@ -130,11 +100,6 @@ class BoundaryStub:
         self._q = frozenset(queries)
         self._c = frozenset(commands)
         self._p = frozenset(props)
-        # Members run for real (seam 2). ``tap`` (``taps`` command only) is
-        # called with each answer: ``tap(o, m, args, kwargs, result, exc)``.
-        self._tq = frozenset(taps)
-        self._tp = frozenset(tap_props)
-        self._tapcb = tap
         self.__dict__.update(attrs or {})
 
     def __setattr__(self, attr, value):
@@ -174,25 +139,6 @@ class BoundaryStub:
                                **packed)
                 return decode(recorded.get("result")) if recorded else None
             return command
-        if self._tapcb is not None and self._t is not None:
-            if attr in self._tp:
-                value = getattr(self._t, attr)
-                self._tapcb(self._n, "@" + attr, [], None, value, None)
-                return value
-            if attr in self._tq:
-                real = getattr(self._t, attr)
-
-                def tapped(*args, **kwargs):
-                    try:
-                        result = real(*args, **kwargs)
-                    except BaseException as exc:
-                        self._tapcb(self._n, attr, list(args), kwargs or None,
-                                    None, f"{type(exc).__name__}: {exc}")
-                        raise
-                    self._tapcb(self._n, attr, list(args), kwargs or None,
-                                result, None)
-                    return result
-                return tapped
         if self._t is not None:
             return getattr(self._t, attr)
         raise AttributeError(attr)

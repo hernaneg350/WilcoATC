@@ -40,7 +40,7 @@ git status                 # must say: HEAD detached at 3eef22d, nothing to comm
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
-New in the launch command since the first recordings: name the output `.wreplay.gz` (gzip, about 16 times smaller, still readable if the recorder is killed); stop with `/quit` or Ctrl+C, or from another terminal with `python -m wilcoatc.replay stop <file>`; `validate` must print `closed by: <how>` (a footer without it was not written by the recorder). For the first real flights add `--tap-internal` after `record` (a redundant cross-check; replay ignores it, `python -m wilcoatc.replay taps <file>` uses it).
+New in the launch command since the first recordings: name the output `.wreplay.gz` (gzip, about 16 times smaller, still readable if the recorder is killed); stop with `/quit` or Ctrl+C, or from another terminal with `python -m wilcoatc.replay stop <file>`; `validate` must print `closed by: <how>` (a footer without it was not written by the recorder).
 
 If the harness changes again, this commit is updated here first (tech lead), and earlier recordings are re-evaluated.
 

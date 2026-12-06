@@ -305,3 +305,9 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - HI-33: `record --tap-internal` and `python -m wilcoatc.replay taps FILE`.
 - S0 (seam 1) still stops at seq 10346 (the approaches worker); expected, it predates the fix. Not yet verified on a real recording: the next flight (S0b) on `3eef22d` is that test.
 - Recording commit in `RECORDING_GUIDE.md` section 1 is now `3eef22d`.
+
+### [HARNESS] HI-33 removed (2026-12-06, user decision)
+- The user ruled: no `--tap-internal` flag of any kind, in any way. Cause of the mistake (tech lead): the tap cross-check was my proposed answer to audit question 3; I took the user's "make this change now" as approval of all three proposed answers and put it in the stage 1 brief. Not approved; removed.
+- The code of commit `3eef22d` is reverted (`wilcoatc/replay/boundary.py`, `cli.py`, `engine_hooks.py`, `scenario.py`, `taps.py` deleted, tests `TapsHI33`, `docs/REPLAY_FORMAT.md`); the earlier log entries stay as history. The guide's tap sentence is removed. HI-31 and HI-32 are untouched.
+- The stage 2 agent (happy-path MSFS mock) was stopped by the user before it changed anything (clean tree); it will be restarted without any tap work.
+

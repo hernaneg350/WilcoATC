@@ -49,7 +49,7 @@ in: `unit_begin` (driver: `tick`, `handle_text`, `handle_transmission`,
 `end_transmission` starts for a spoken call, is replayed as
 `handle_transmission` and carries `seconds`, `sample_rate`), or an entry point: `begin_session`, `set_radio`, ...),
 `state`, `simvar`, `feed`, `pilot_text`, `stt`, `raw_in`.
-out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`, `entry_exc` (`{name, exc}`: an outermost entry point raised; replay re-creates it and carries on). ctl: `unit_end`, `tap` (HI-33, only with `record --tap-internal`: `{o, m, args, kwargs?, result|exc}`, the answer a member that replay runs for real gave live; replay and the golden ignore it, `python -m wilcoatc.replay taps FILE` compares it with a replay's answer).
+out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`, `entry_exc` (`{name, exc}`: an outermost entry point raised; replay re-creates it and carries on). ctl: `unit_end`.
 
 Shapes added by the engine layer:
 * `unit_begin` of an entry point: `{name, args, kwargs}` (codec-encoded).
@@ -127,11 +127,10 @@ installed and nothing imports the package.
 
 ## Commands
 ```
-python -m wilcoatc.replay record [--tap-internal] -o session.wreplay -- <app args>
+python -m wilcoatc.replay record -o session.wreplay -- <app args>
 python -m wilcoatc.replay replay session.wreplay [--navdb nav.sqlite] [--golden G] [-o RUN]
 python -m wilcoatc.replay synth -o s.wreplay --navdb-out n.sqlite   # synthetic flight
 python -m wilcoatc.replay validate|inspect FILE
-python -m wilcoatc.replay taps FILE [--navdb DB]  # first answer that differs from its tap
 python -m wilcoatc.replay diff RUN GOLDEN      # exit 1 if different
 python -m wilcoatc.replay approve RUN GOLDEN   # keeps GOLDEN.prev
 ```
