@@ -48,7 +48,7 @@ from typing import Any
 
 from . import boundary as B
 from . import clock as C
-from . import core, seeding, shutdown
+from . import commitinfo, core, seeding, shutdown
 from .codec import decode, encode
 from .fileformat import Recording, open_for_write, read_file
 from .recorder import Recorder, UnitBusy
@@ -2118,7 +2118,13 @@ def main(cmd, rest, *, serialize=True) -> int:
         app = [x for x in a.app if x != "--"]
         from .. import cli
         _recording.pop("started", None)
-        undo = install_record(a.out, serialize=serialize)
+        info = commitinfo.describe(commitinfo.config_argument(app))
+        print(f"recording on commit {commitinfo.line(info)}", file=sys.stderr)
+        if info["match"] is False:
+            print("warning: this checkout is not the commit the config file "
+                  f"asks for ({info['config']})", file=sys.stderr)
+        undo = install_record(a.out, serialize=serialize,
+                              header_extra={"code_commit": info})
         started = False
         try:
             code = record_run(a.out, lambda: cli.main(app))
@@ -2140,8 +2146,19 @@ def main(cmd, rest, *, serialize=True) -> int:
         run = replay_file(a.recording, a.navdb or None)
         from . import normalise as N
         lines = N.normalise(run)
+        mine = commitinfo.describe(None)
+        recorded = run.header.get("code_commit")
+        print(f"replaying on commit {commitinfo.line(mine)}", file=sys.stderr)
+        print(f"recorded on commit {commitinfo.line(recorded)}", file=sys.stderr)
+        was = ((recorded or {}).get("git") or {}).get("commit")
+        now = (mine.get("git") or {}).get("commit")
+        if was and now and was != now:
+            print("note: this is not the commit the recording was made on",
+                  file=sys.stderr)
         if a.out:
-            N.write_golden(a.out, lines, {"from": os.path.basename(a.recording)})
+            N.write_golden(a.out, lines, {"from": os.path.basename(a.recording),
+                                          "replay_commit": mine,
+                                          "recorded_commit": recorded})
         if a.golden:
             g = N.read_golden(a.golden)[1]
             d = N.diff_lines(g, lines)

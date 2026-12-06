@@ -142,6 +142,8 @@ def main(argv=None) -> int:
                       "and refusals are not reproduced")
             if rec.footer.get("ticks") is not None:
                 print(f"ticks: {rec.footer['ticks']}")
+            from . import commitinfo
+            print(f"recorded on commit {commitinfo.line(rec.header.get('code_commit'))}")
             if rec.complete:
                 by = rec.footer.get("closed_by")
                 print(f"closed by: {by}" if by else

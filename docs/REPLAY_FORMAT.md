@@ -25,7 +25,7 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
   `engine_hooks.RUN_REAL` are not recorded and replay runs them for real; absent or 1 =
   every boundary member is a recorded answer and replay serves it (the original
   behaviour, kept for old files); the engine layer
-  adds config (api key redacted), plan/route, nav.sqlite sha256, seeds,
+  adds `code_commit` (HI-42: `git` = the checkout's HEAD, branch and `dirty` (tracked files changed), `config` = the `commit:` line of the config file the recording was started with, `match` = whether they agree; the recorder prints `recording on commit ...` and warns on a mismatch), config (api key redacted), plan/route, nav.sqlite sha256, seeds,
   PYTHONHASHSEED status (`hash_unpinned` flag), initial state, versions.
 * item: `{"seq","t","tw","tk","tm","dir","kind", ...}`; `seq` is gap-free from 0 and file
   order is seq order; `t`/`tw` are monotonic/wall seconds since start; `tk`/`tm` (HI-39, new, optional) are the ordinal of the last `tick` unit begun (0 before the first) and the milliseconds since it began, from a finer clock than `t` in a real recording (`header.time_model`). `time.monotonic` on Windows moves in steps of about 15.6 ms (in the S0b recording the smallest step between two different `t` values is 15 to 16 ms), so `t` cannot tell apart items a few ms apart; `tm` can. Replay still sets its clock from `t`, because `t` is what the engine's own `time.monotonic()` returned; `tk`/`tm` are for ordering and diagnostics (divergence messages name the tick) and are ignored by goldens;
@@ -110,6 +110,8 @@ outputs and compared as before; the members listed in `engine_hooks.RUN_REAL_3`
 are not recorded. What stays recorded and why is in `docs/SEAM_AUDIT.md`
 section 9. Unproven: the mock has never met the real SimConnect library.
 `validate` prints the seam and, for seam 3, a line saying so.
+
+`replay` prints `replaying on commit ...` and `recorded on commit ...` and notes when they differ; the output file (`-o`) starts with a line holding `replay_commit` and `recorded_commit`; `validate` prints `recorded on commit ...` (HI-42).
 
 ## Golden workflow
 `python -m wilcoatc.replay diff RUN GOLDEN` (read-only, exit 1 on change),
