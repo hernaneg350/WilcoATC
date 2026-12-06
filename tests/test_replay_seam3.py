@@ -223,5 +223,40 @@ class SeamHI35(unittest.TestCase):
             self.assertEqual(names, EH.BOUNDARIES[attr][1])
 
 
+@need
+class ValidateHI36(unittest.TestCase):
+    def run_validate(self, rec):
+        import contextlib
+        import tempfile
+        from wilcoatc.replay import cli
+        from wilcoatc.replay.fileformat import dumps
+        path = os.path.join(tempfile.mkdtemp(prefix="wilcoatc-val-"), "r.wreplay")
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(dumps(rec.header) + "\n")
+            for item in rec.items:
+                fh.write(dumps(item) + "\n")
+            fh.write(dumps(rec.footer) + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["validate", path])
+        return out.getvalue()
+
+    def test_validate_names_the_seam_and_the_assumption(self):
+        rec, _, msfs = record_flow(3, ticks=3)
+        self.addCleanup(msfs.release)
+        said = self.run_validate(rec)
+        self.assertIn("seam: 3", said)
+        self.assertIn("replays the simulator-object classes against a "
+                      "happy-path MSFS mock (instant success); real latency "
+                      "and refusals are not reproduced", said)
+
+    def test_validate_of_older_seams_says_nothing_about_the_mock(self):
+        rec, _, msfs = record_flow(2, ticks=3)
+        self.addCleanup(msfs.release)
+        said = self.run_validate(rec)
+        self.assertIn("seam: 2", said)
+        self.assertNotIn("MSFS mock", said)
+
+
 if __name__ == "__main__":
     unittest.main()

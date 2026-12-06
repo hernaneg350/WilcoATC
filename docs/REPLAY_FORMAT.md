@@ -19,9 +19,12 @@ SimConnect is recorded at two tiers but replayed at one.
 JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
 * header: `{"type":"header","format":"wilcoatc-replay","version":1,
   "wall_start","mono_start","utc_offset_s","serialize", ...}`; `seam` (engine
-  recordings, HI-32): 2 = the members of `engine_hooks.RUN_REAL` are not recorded
-  and replay runs them for real; absent or 1 = every boundary member is a recorded
-  answer and replay serves it (the original behaviour, kept for old files); the engine layer
+  recordings, HI-32, HI-35): 3 = the simulator-side classes (`engine_hooks.RUN_REAL_3`)
+  also run for real in replay against the happy-path MSFS mock and their answers are
+  not recorded (their commands still are, as `cmd`); 2 = only the members of
+  `engine_hooks.RUN_REAL` are not recorded and replay runs them for real; absent or 1 =
+  every boundary member is a recorded answer and replay serves it (the original
+  behaviour, kept for old files); the engine layer
   adds config (api key redacted), plan/route, nav.sqlite sha256, seeds,
   PYTHONHASHSEED status (`hash_unpinned` flag), initial state, versions.
 * item: `{"seq","t","tw","dir","kind", ...}`; `seq` is gap-free from 0 and file
@@ -90,6 +93,23 @@ is causal order; otherwise overlaps are flagged and replay marks the result
 Lockstep and single-threaded (`core.py`): inbound items delivered in seq order,
 virtual clock set to each item's `t`, answers served strictly in order; a
 mismatch raises `Divergence`. Outbound items are compared afterwards.
+
+### Seam 3 and the MSFS mock (HI-34, HI-35)
+At seam 3 replay builds the real `SimTraffic`, `SimVehicles`, `SimDoors`,
+`SimSystems`, `SimServicePoints` and `SimAircraft` and binds them to
+`wilcoatc/replay/fakemsfs.py`, a fake of the SimConnect wrapper layer they use.
+**The mock is happy path only: every request succeeds instantly.** An AI create
+request is answered at once with a fresh object id from a counter, moves, sets,
+events and removals are accepted, a read returns the last value written (0.0 if
+never written), the pilot's own object id is a fixed value, door and engine/light
+events change their variable at once. Not reproduced: latency, refusals,
+silence, swap failures, other aircraft in the world, MSFS's own ground altitude
+and model data. A live recording in which MSFS was slow or refused something can
+therefore replay differently. The commands of these classes are recorded as
+outputs and compared as before; the members listed in `engine_hooks.RUN_REAL_3`
+are not recorded. What stays recorded and why is in `docs/SEAM_AUDIT.md`
+section 9. Unproven: the mock has never met the real SimConnect library.
+`validate` prints the seam and, for seam 3, a line saying so.
 
 ## Golden workflow
 `python -m wilcoatc.replay diff RUN GOLDEN` (read-only, exit 1 on change),

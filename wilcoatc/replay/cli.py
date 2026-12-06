@@ -136,6 +136,10 @@ def main(argv=None) -> int:
             print(f"seam: {seam}" if seam is not None else
                   "seam: 1 (no field in the header: the original seam, "
                   "every boundary member recorded)")
+            if int(seam or 1) >= 3:
+                print("replays the simulator-object classes against a "
+                      "happy-path MSFS mock (instant success); real latency "
+                      "and refusals are not reproduced")
             if rec.complete:
                 by = rec.footer.get("closed_by")
                 print(f"closed by: {by}" if by else

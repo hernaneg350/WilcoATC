@@ -220,3 +220,37 @@ Written after doing stage 1 of section 5. Facts carry file:line; the rest of thi
 ### 8.4 Verified / not verified
 Verified: the table above is from reading the code (file:line); the two members are exercised by `tests/test_replay_hardening.py::SeamHI32` (record at seam 1 and 2, replay twice identical, feed volume, old files). Not verified: nothing about real SimConnect; `has_detailed` with a real FSLTL table (the test uses a stand-in); that the engine under a new core keeps calling these two members the same way.
 
+## 9. Stage 2 outcome (2026-12-06, HI-34 to HI-36)
+Facts carry file:line; the rest of this document is unchanged. The user ruling (2026-12-06): WilcoATC's own traffic code runs FOR REAL in replay; MSFS's replies to its requests are MOCKED, HAPPY PATH ONLY (instant success; no latency, refusals, delays, swap failures).
+
+### 9.1 What was done
+- HI-34: `wilcoatc/replay/fakemsfs.py`, a fake of the SimConnect wrapper layer (`hSimConnect`, `dll.*`, `my_dispatch_proc(_rd)`, `dll.DispatchProc`) that the classes use. Calls implemented (all that `aitraffic.py`, `groundvehicles.py`, `motion.py`, `doors.py`, `systems.py`, `servicepoints.py`, `simaircraft.py` make on a session): `AddToDataDefinition`, `MapClientEventToSimEvent`, `SubscribeToSystemEvent`, `UnsubscribeFromSystemEvent`, `GetLastSentPacketID`, `AICreateNonATCAircraft`, `AICreateSimulatedObject`, `AIRemoveObject`, `SetDataOnSimObject`, `TransmitClientEvent`, `RequestDataOnSimObject` (periods never, once, second), `RequestDataOnSimObjectType`. Absent as on a 2020 library: `AICreateNonATCAircraft_EX1`, raw `dll.SimConnect`. Anything else raises `FakeMSFSUnsupported` and is listed. Not on this layer, so not supported: the private ctypes sessions of `enumerate_simobjects`, `facilities`, `taxiways` (replay stubs or records them).
+- HI-35: seam 3 (`engine_hooks.SEAM`, `RUN_REAL_3`, `REAL_COMMANDS`, `BoundaryStub(real_commands=, run=)`). The stage 1 finding "commands are stubbed, so state never fills" (8.2.1) is fixed for the six objects: their commands run for real in replay, still compared as `cmd`.
+- HI-36: `validate` prints the seam and, for seam 3, the one-line assumption.
+
+### 9.2 Per member (8.3 table, now): run for real at seam 3?
+| member | real now? | evidence / why not |
+|---|---|---|
+| simtraffic.available, count, refused, has, failed, drawing, describe | YES | fields written only by `attach` (aitraffic.py:1023), `_create` (1215-1268), `on_assigned` (1769), `_remove` (1695), all of which run; `on_assigned` is the mock's answer; `refused` is False without refusals |
+| simtraffic.title_of, level_of, swapping, target_level, objects_of, object_id | YES, with a gap | `_titles/_levels/_objects/_swap_*` written by the same code (1342-1344, 1762, 1769-1771); but `_titles_at` reads the FSLTL table and `_livery_for` reads `ai_liveries` (855-903, 1295): replay has neither, so a recording made with them can replay with other models and swaps. `replay_file` warns when the recorded FSLTL answer is non-empty. USER DECISION: record `liveries.models`/the enumeration, or accept |
+| simtraffic.livery_matches, livery_of | no | functions of exactly that FSLTL / enumeration data |
+| simtraffic.read_position, height_above_ground, resting_pitch | no | MSFS's own ground altitude and static pitch (`on_read` 1477); the mock returns 0.0 for what nobody wrote |
+| simvehicles.available, refused, count, has, smooth, rates, raised, describe | YES | groundvehicles.py:628-640, 1130, 1243, 1332, 1418; the pose read-back is the mock's (1317) |
+| simvehicles.title_for, listed_gsx, discovering | no | the list of installed ground vehicles (724-758), a private DLL session on a real thread; replay sets `discover = False` so no thread races |
+| simdoors (all queries) | YES | `_plans` by `register/sync/carry/forget` and `on_reading` (the mock's toggle and read-back), doors.py:281-668; `user_object_id` from the mock |
+| simsystems (all queries) | YES | systems.py:118-312; readings from the mock |
+| servicepoints.available | YES | `enabled and _ready` (servicepoints.py:60) |
+| servicepoints.points, standing | no | where each model's doors are: MSFS data, the mock reports none |
+| simwatch.available | YES | simaircraft.py:305 |
+| simwatch.user_object_id (attribute) | YES (the stage 1 gap) | set by `on_aircraft` (413) from the mock's by-type reply; the harness makes the class's own `request()` once after `attach` |
+| simwatch.count, poll, describe | no | the world's other aircraft; the mock has none |
+| gsx.* | no | not shown safe: `state` is written by `poll`, a recorded query replay never runs, and by files |
+| facilities, simground, simapproaches, simrunways, simfixes | no (unchanged) | real world data from MSFS, as decided |
+| register, want, forget, carry, tick, sync, attach, detach, ask, set_prefer_gsx, request | commands run for real | still recorded as `cmd` |
+
+### 9.3 Measured
+Synthetic flight with traffic on (seed 7, the mock as the live simulator, 200 ticks, `tests/test_replay_seam3.py`): feeds 18,469 (seam 1), 17,682 (seam 2), 12,962 (seam 3); items 19,971 / 19,184 / 14,464. The outputs of seam 2 and 3 are the same stream; the seam 3 recording replays twice identical and equal to itself; the mock's create/remove counts in replay equal the recording's.
+S0 (streamed, not loaded): 81,689 of 224,770 items (36.3%) and 11.48 of 42.25 MB (27.2%) are feeds of members now moved (of which seam 2's 15,527 / 2.19 MB). ESTIMATE: S0 is a seam 1 file; it was not re-recorded or replayed.
+
+### 9.4 Not verified
+Everything about real SimConnect and MSFS: the mock was built from the classes' code, never compared with a real message; a seam 3 recording from a real run; replay of a run with refusals or latency; Windows. Behaviour with FSLTL or AI liveries (above). The frame cadence is one `Frame` per command (risk R9 stays open: `drawn["air"]` follows it). A thread-timing difference between live message arrival and the mock's instant answer is exactly the approximation the user accepted.
