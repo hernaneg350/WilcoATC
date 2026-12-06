@@ -313,3 +313,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 
 
 - Recording commit in `RECORDING_GUIDE.md` section 1 is now `19477ff` (HI-33 removed; 149 tests).
+
+### [HARNESS] HI-34 happy-path MSFS mock (2026-12-06, stage 2, commit 1 of 3)
+- New `wilcoatc/replay/fakemsfs.py`: a fake of the SimConnect wrapper layer (`hSimConnect`, `dll.*`, the message hook) that `SimTraffic`, `SimVehicles`, `SimDoors`, `SimSystems`, `SimServicePoints` and `SimAircraft` already use, so they run unchanged against it. Happy path only (user decision 2026-12-06): every request succeeds at once, a create is answered at the next `pump(now)` with a counter id, a read returns the last value written, the pilot's object id is fixed (1). Latency, refusals, silence, swap failures, the world's other aircraft and MSFS's own ground/model data are NOT reproduced (an unwritten variable reads 0.0). Any other DLL call fails loudly (`FakeMSFSUnsupported`, listed in `.unsupported`).
+- Tests `tests/test_replay_fakemsfs.py` (21): each class driven directly, no harness. Nothing is wired into record or replay yet (HI-35). Synthetic golden unchanged; no legacy file touched.
+- Unproven against the real SimConnect library: the mock is built from reading the classes, not from a real session.
