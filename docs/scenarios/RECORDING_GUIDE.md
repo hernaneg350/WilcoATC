@@ -30,12 +30,12 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is now `brain-migration` at commit `92cc1e4` (the last `[HARNESS]` commit; later commits only change docs, which you can check with `git diff --stat 92cc1e4 HEAD -- wilcoatc tests`). 200 tests pass here (Mac); no legacy file differs from `v2.0.0` (`git diff --stat v2.0.0 92cc1e4 -- wilcoatc ":!wilcoatc/replay"` prints nothing). Earlier recording commits are OUT OF DATE, including `2c38c59` and `1b3b123`: they lack the replay fixes that came out of the first real recording (HI-37, the clock and the simulator answers), the panel fix (HI-38: the in-game panel froze during a long tick), the tick id and millisecond offset on every item (HI-39) and the evidence of when the simulator's replies arrive (HI-40). The tag `v2.0.0` alone has NO harness.
+"v2.0.0 plus the harness" is now `brain-migration` at commit `746c88c` (the last `[HARNESS]` commit; later commits only change docs, which you can check with `git diff --stat 746c88c HEAD -- wilcoatc tests`). 209 tests pass here (Mac); no legacy file differs from `v2.0.0` (`git diff --stat v2.0.0 746c88c -- wilcoatc ":!wilcoatc/replay"` prints nothing). Earlier recording commits are OUT OF DATE, including `2c38c59`, `1b3b123` and `92cc1e4`: they lack, in turn, the replay fixes from the first real recording (HI-37), the panel fix (HI-38: the in-game panel froze during a long tick), the tick id and millisecond offset on every item (HI-39), the evidence of when the simulator's replies arrive (HI-40) and the commit in the recording and the replay (HI-42). The tag `v2.0.0` alone has NO harness.
 
 ```
 git fetch --all --tags
-git checkout 92cc1e4
-git status                 # must say: HEAD detached at 92cc1e4, nothing to commit
+git checkout 746c88c
+git status                 # must say: HEAD detached at 746c88c, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
@@ -94,6 +94,7 @@ merge over defaults; the other blocks use the same keys). The A1 block and the C
 Base (every scenario):
 
 ```yaml
+commit: 746c88c               # the commit this is recorded on; the recorder copies it into the header and warns if the checkout differs (HI-42). The program ignores the key.
 ai: {provider: none}               # no LLM: rules only, fewer variables
 network: {provider: none}          # no VATSIM
 weather: {online: false, prefer_sim: true}   # the simulator's weather drives

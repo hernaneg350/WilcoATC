@@ -1,5 +1,6 @@
 # Scenario 0 (and its S0b rehearsal): the user's regular config with four edits:
 # traffic.seed 12345 (was 0 = random), flight.callsign LV-SKY, flight.ifr true, flight.profile general_aviation.
+commit: 746c88c
 audio:
   input_device: null
   output_device: null
