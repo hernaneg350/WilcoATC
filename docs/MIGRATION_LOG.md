@@ -389,3 +389,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### [HARNESS] HI-40 evidence of when the simulator's replies arrive (2026-12-06)
 - User: include diagnostic data if it would have helped. This is the data the HI-37 investigation lacked. Kind `msfs_reply` (assigned, exception, first_data) from the shared message pump, evidence only. Tests `tests/test_replay_reply_evidence.py` (3). 200 tests OK.
 - Not verified: against the real SimConnect library (the wrapper's message layout was read from the code); on Windows. An error while recording the evidence is swallowed so the pump is never disturbed.
+
+### [P0.3] Scenario 0 closed (2026-12-06, user: "this should close scenario 0")
+- `docs/scenarios/SCENARIO_LOG.md` created with the S0 entry: decisions (gui, SPACE, LV-SKY, SimBrief from the panel, the queue), what the S0b recording verified and what it did not, and the findings (HI-37 to HI-40). Guide section 1: the recording commit is now `92cc1e4`, 200 tests. `SCENARIOS.md`: launch mode decided.
+- Parked branch `replay-observed-channels` at `e637119` (one commit above `92cc1e4`): `docs/REPLAY_CHANNELS_DESIGN.md`, a design note only, nothing built. `brain-migration` does not contain it.
+- The S0b recording was not re-recorded: with the fixes it replays to the end twice identically, but it differs from its own recording in 27 output blocks (not investigated), and it has no tick ids or reply evidence. New scenarios will have them.

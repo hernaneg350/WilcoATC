@@ -66,7 +66,7 @@ Still open:
 * SAEZ runways 11/29 and 17/35 and an ILS at SABE: confirmed by the user (2026-12-05). The user expects a centre position for a 300+ nm
   route out of SAEZ; the `freq` output in Scenario 0 confirms it.
 * `freq SAEZ` / `freq SABE` output: not yet received; collected in Scenario 0.
-* Launch mode for all recordings: S0b (Scenario 0, step 10) tries `gui`; if it records and stops cleanly, that is the mode for every scenario (user, 2026-12-06: "if it works it works"); decided from its result.
+* Launch mode for all recordings: DECIDED, `gui` (S0b recorded and stopped cleanly in it, 2026-12-06; see `SCENARIO_LOG.md`).
 * How the recordings get from the user's Windows machine to the tech lead's machine: decided in Scenario 0.
 * G5 (AFIS) deferred: no suitable airport; user to decide later.
 * Seed-search script not built (TODO for the tech lead, own tool outside `wilcoatc/replay`).

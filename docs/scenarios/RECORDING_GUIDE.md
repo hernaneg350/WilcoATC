@@ -30,12 +30,12 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is now `brain-migration` at commit `1b3b123` (the latest commit; the last `[HARNESS]` commit is `2c38c59` and the three commits after it only change docs, VERIFIED: `git diff --stat 2c38c59 1b3b123 -- wilcoatc tests` prints nothing). Earlier recording commits (`b340362`, `2169c64`, `6152127`, `3eef22d`, `19477ff`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 1b3b123 -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 181 tests pass. The tag `v2.0.0` alone has NO harness.
+"v2.0.0 plus the harness" is now `brain-migration` at commit `92cc1e4` (the last `[HARNESS]` commit; later commits only change docs, which you can check with `git diff --stat 92cc1e4 HEAD -- wilcoatc tests`). 200 tests pass here (Mac); no legacy file differs from `v2.0.0` (`git diff --stat v2.0.0 92cc1e4 -- wilcoatc ":!wilcoatc/replay"` prints nothing). Earlier recording commits are OUT OF DATE, including `2c38c59` and `1b3b123`: they lack the replay fixes that came out of the first real recording (HI-37, the clock and the simulator answers), the panel fix (HI-38: the in-game panel froze during a long tick), the tick id and millisecond offset on every item (HI-39) and the evidence of when the simulator's replies arrive (HI-40). The tag `v2.0.0` alone has NO harness.
 
 ```
 git fetch --all --tags
-git checkout 1b3b123
-git status                 # must say: HEAD detached at 1b3b123, nothing to commit
+git checkout 92cc1e4
+git status                 # must say: HEAD detached at 92cc1e4, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
