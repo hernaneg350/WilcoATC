@@ -24,7 +24,7 @@ Settled by the user (applied throughout both files):
    (intent, instruction kind, readback items). ICAO/FAA differences are not analysed further (user decision).
 3. Input: MIC (push to talk) is the default for every scenario, to catch unexpected dialogue. The recording stores the recognised text
    as an `stt` item (the harness stores no audio, `engine_hooks.py:1884` passes `audio=None`); replay uses the recorded transcript.
-   Typed input only for W1 (exact readback timing matters, see W1).
+   No recording is typed (W1 was removed, 2026-12-06).
 4a. Time of day: several scenarios have a real-clock daylight requirement (listed as `Time requirement` in each scenario's preconditions). The simulator's time and weather do not count.
 4. ADS-B OFF in every scenario. VATSIM off. LLM off. Panel traffic buttons (spawn on runway, GSX vehicles toggle, debug triggers) must
    NOT be used during a recording.
@@ -40,17 +40,18 @@ Settled by the user (applied throughout both files):
    Argentina's transition altitude is 3000 ft in WilcoATC (VERIFIED: `transition_altitude("SAEZ")` and `("SABE")` both return 3000,
    `navdata/db.py:403`), so every one of those levels is spoken as a flight level ("flight level zero four five", VERIFIED with
    `speech.altitude(4500.0, "faa", 3000)`).
-10. The one airliner scenario is A1 (section 4a): a medium airliner, `flight.profile: airliner`, no SimBrief plan, no filed cruise level.
-    The code paths that depend on the airliner profile are covered ONLY by A1: the default cruise level (`controller.py:4662-4671`: 35000 for a heavy or super at `:4668`, 33000 for another airliner at `:4670`, 9000 otherwise at `:4671`);
-    approach lines (`approaches.py:255-357`, called from `controller.py:3639` and `arrival.py:931`); the arrival stand
-    (`controller.py:2130`, `ground.py:448-494`); the callsign form (`engine.py:1627`); the wake caution (`controller.py:3016`,
-    `trafficinfo.py:205`); cabin crew and the airliner-only touchdown callouts (`crew.py:713,750-752,1108,1508`, `profile.py:83`). The first
-    officer is NOT gated by the profile, only by `immersion.copilot` (`crew.py:722-723`), so a C172 scenario can still have one (G1).
+10. The one airliner recording is R6 = A1 plus the old W3 (section 4a): a medium airliner, `flight.profile: airliner`, an airliner SimBrief plan with a STAR from SAEZ to a field about 90 nm or more away (the old A1 was SAEZ to SABE with no plan; the
+    old W3 was a C172 arrival from 90 nm, too long to fly, so it moved here: user, 2026-12-06). The code paths that depend on the airliner profile are covered ONLY by A1: approach lines (`approaches.py:255-357`, called from
+    `controller.py:3639` and `arrival.py:931`); the arrival stand (`controller.py:2130`, `ground.py:448-494`); the callsign form (`engine.py:1627`); the wake caution (`controller.py:3016`, `trafficinfo.py:205`); cabin crew and the
+    airliner-only touchdown callouts (`crew.py:713,750-752,1108,1508`, `profile.py:83`). GIVEN UP by the merge: the default cruise level (`controller.py:4662-4671`), because a plan's level overrides it (`engine.py:937-938`) and the arrival
+    needs the plan. The first officer is NOT gated by the profile, only by `immersion.copilot` (`crew.py:722-723`); G1 no longer has one, A1 is the only recording with the crew on and the gate for the Phase 3 deletion of `last_clearance` and `log`.
+11. The list is FINAL (user, 2026-12-06: "commit to this"; no further merging): 6 recordings now (R1 to R6, section 1a) plus W2 and W4 after the seed-search script; W1 removed, G5 deferred. One flight per recording: one takeoff,
+    one landing, nothing after a landing.
 
 Still open:
 
 * NEW, pre-flight: a SimBrief plan for a C172 (SID, STAR, step climb) is not confirmed: the user has not checked that his SimBrief has a C172
-  profile. G1, W3 and W6 need it (their preconditions say so); without it those three cannot be recorded as designed.
+  profile. G1 and W6 need it (their preconditions say so); without it those two cannot be recorded as designed.
 * NEW: which airliner the user owns in MSFS 2024 (A320 or B738, NOT a heavy) for A1.
 * NEW: whether SABE's layout has airline stands (A1 taxi-in; `ground.py:448-494`). UNVERIFIED.
 * NEW: how the real registration is spoken and recognised. The code side is VERIFIED on the Mac: `every_language("LV-ABC", "C172", dialect="icao",
@@ -65,7 +66,8 @@ Still open:
 * Controller speaks English at SAEZ/SABE: confirmed by the user (2026-12-05).
 * SAEZ runways 11/29 and 17/35 and an ILS at SABE: confirmed by the user (2026-12-05). The user expects a centre position for a 300+ nm
   route out of SAEZ; the `freq` output in Scenario 0 confirms it.
-* `freq SAEZ` / `freq SABE` output: not yet received; collected in Scenario 0.
+* `freq SAEZ` / `freq SABE` output: not in the `SCENARIO_LOG.md` entry when Scenario 0 closed. The centre check (section 2.5, step 3b) collects it, together with the A1 destination.
+* NEW (2026-12-06): the A1 destination (about 90 nm or more from SAEZ, with an ILS, a STAR, an arrival position, Tower, Ground and ideally an airline stand): to be chosen with the user from the `freq` output.
 * Launch mode for all recordings: DECIDED, `gui` (S0b recorded and stopped cleanly in it, 2026-12-06; see `SCENARIO_LOG.md`).
 * How the recordings get from the user's Windows machine to the tech lead's machine: decided in Scenario 0.
 * G5 (AFIS) deferred: no suitable airport; user to decide later.
@@ -75,45 +77,65 @@ Still open:
 
 ## 1a. Summary (one screen)
 
-Scenario 0 (setup, nothing flown) comes first and is not counted below. 12 active flown scenarios (G5 deferred), about 3.3 hours of flying in total (199 minutes; the
-minutes are the author's estimates for the C172 and airliner versions, not measured), each 10 to 25 minutes of wall time except A1 (about 38). "Traffic" =
-needs other aeroplanes (invented by WilcoATC or the simulator's own AI). Nothing needs ADS-B or VATSIM (they cannot be replayed, see section 6).
-Aircraft: every scenario except A1 is the MSFS Cessna 172 with `flight.profile: general_aviation`; A1 is a medium airliner (decision 10 in section 0).
+FINAL LIST (user decision 2026-12-06, "commit to this": no further merging). Scenario 0 (setup) is closed (`SCENARIO_LOG.md`). The 12 flown scenarios of the first list are now 6 recordings to fly (R1 to R6) plus W2 and W4 after the seed-search
+script; W1 was removed and G5 stays deferred. One recording is ONE flight: one takeoff, one landing, nothing after a landing (R1's touch and go belongs to G3's circuit work). The old IDs (G1 to G4, W2 to W7, A1) stay as the names of the SEGMENTS
+that make up a recording: their sections below are the detail, and section 1b says how segments are joined. Aircraft: the MSFS Cessna 172 with `flight.profile: general_aviation`, except R6 (a medium airliner). Minutes are the author's estimates, not
+measured. "Traffic" = needs other aeroplanes (invented by WilcoATC or the simulator's own AI). Nothing needs ADS-B or VATSIM (section 6).
 
-| ID | Name | Kind | Aircraft | Airport (proposed; nav data UNVERIFIED) | Needs | Min | Protects (plan item) |
-|----|------|------|------|------|------|----|------|
-| 0 | SETUP (guided, one step at a time, nothing flown): machine, install, nav data, push to talk, launch mode, smoke recording | setup | none | SAEZ and SABE data check | none | 45 | Everything below: a recording that validates and replays identically twice before any scenario is flown |
-| G1 | IFR departure, full chain (+ first officer on, no cabin crew) | general | C172 | SAEZ, SID if the plan gives one | SimBrief plan for a C172 (open); none | 12 | H3 phase inference, H5, H6, Clearance/Contact/GroundOps/RunwayOps, Departure/Climb/Sid watches, CrewConfirm, DELETE of `last_clearance`/`log` |
-| G2 | IFR arrival, ILS, no route, to taxi-in | general | C172 | SABE (or SAEZ), ILS | none | 20 | DECOUPLE clusters descent+vectors, approach clearance, tower; H3, GroundOps inbound |
-| G3 | VFR departure, circuits, full stop | general | C172 | SAEZ (GND+TWR) | none | 15 | DECOUPLE circuit+tower; H3, H7; Circuit and VFR |
-| G4 | VFR arrival, join, unannounced go-around, land | general | C172 | SAEZ (same as G3) | none | 10 | DECOUPLE circuit+tower (`_climbed_away`), `go_around` VFR branch |
-| G5 | DEFERRED, no suitable airport; user to decide later: AFIS aerodrome VFR circuit | general | C172 | none chosen | none | (12, not counted) | `afis.py` (5 `.phase` writes, 3 private brain calls), H3 |
-| W1 | Readback timing matrix + layout race (typed input) | weak spot | C172 | SAEZ, DEL(if any)+GND+TWR | none | 14 | H5, H6, H7, Readback machine, MOVE of Instruction, grace/repeat/reissue clocks |
-| W2 | Open exchange (stand by, held reply, first call missed, emergency) | weak spot | C172 | SAEZ | invented traffic, seed search | 12+ | H4, H2, H9, Router priority |
-| W3 | IFR arrival on a route: early descent, STAR, hold, speed | weak spot | C172 | SABE | SimBrief plan for a C172 (open); none | 25 | H1 (brain to ArrivalWatch privates), hold cluster, route-aware branches, H7 `time.time()` |
-| W4 | Arrival with traffic ahead: sequence, speed, runway occupied | weak spot | C172 | SABE (or SAEZ), ILS | traffic, seed search | 12 | H1, H2 (C edges), `landing_or_withheld`, `_runway_owed` |
-| W5 | Weather-driven: Special VFR, then runway change | weak spot | C172 | SAEZ (two crossing runways, to confirm) | none (MSFS weather edit) | 12 | `RunwayWatch`, B3 (`arrival_runway` writes), `_special_vfr`, H3 |
-| W6 | En route centre: plan step, direct, deviation, off-route | weak spot | C172 | departs SAEZ, long route | SimBrief plan for a C172 (open); none | 14 | `RouteWatch`/`routing.py`, Enroute, Contact |
-| W7 | Short-notice ILS (approach data not loaded), announced go-around | weak spot | C172 | SABE | none | 15 | H6 (approach data), go-around IFR, `go_around_vectors` |
-| A1 | Airliner gate to gate, SAEZ to SABE, no plan filed (immersion on) | airliner | medium airliner (A320 or B738; open) | SAEZ to SABE, ILS at SABE, airline stand (UNVERIFIED) | tech lead present, live; none | 38 | Airliner-profile paths (decision 10), `crew.py` reads of the session, default cruise level, approach lines, arrival stand; HI-21 to HI-24 |
+| Rec | Segments | What you fly | Aircraft | Airport (nav data UNVERIFIED) | Needs | Min | Protects (plan item) |
+|-----|----------|--------------|----------|-------------------------------|-------|-----|----------------------|
+| 0 | Setup (closed) | nothing: machine, install, nav data, push to talk, launch mode, rehearsal | none | SAEZ and SABE data check | none | 45 | a recording that validates and replays identically twice (done); the centre check (3b) is a follow-up |
+| R1 | G3 then G4 | VFR: taxi, takeoff, circuits with a touch and go, leave the frequency, rejoin from outside, unannounced go-around, land, taxi to parking | C172 | SAEZ | none; real-clock daylight | 30 | DECOUPLE circuit+tower; H3, H7; Circuit and VFR; `go_around` VFR branch |
+| R2 | G1 (with the old W1 readback cases) | IFR departure from the ramp: Ground issues the clearance, readback cases (silence, three wrong, a request while owed, say again, wrong squawk), taxi, tower, takeoff, first step climb. No first officer | C172 | SAEZ, plan to SABE | SimBrief plan for a C172 | 22 | H3 phase inference, H5, H7, Readback, Clearance, Contact, GroundOps, RunwayOps, Departure/Climb/Sid watches, MOVE of `Instruction` |
+| R3 | W7 then G2 | arrival, ILS: start 25 nm out, ILS requested at once (approach data not loaded), descent and vectors, announced go-around at 500 ft, vectors again, ILS, land, taxi in | C172 | SABE | none; real-clock daylight | 30 | H6 (approach data), H1, DECOUPLE descent+vectors, approach clearance, tower; IFR go-around; GroundOps inbound |
+| R4 | W5 | Special VFR refusal, then a runway change (weather edited live in MSFS) | C172 | SAEZ (two crossing runways) | real-clock daylight; weather edit | 12 | `RunwayWatch`, B3 (`arrival_runway` writes), `_special_vfr`, H3 |
+| R5 | W6 | en route centre: from cruise, plan step climb, direct, deviation, off-route | C172 | SAEZ, route 300+ nm | centre check (3b); SimBrief plan with a step | 14 | `RouteWatch`/`routing.py`, Enroute, Contact |
+| R6 | A1 then W3 | airliner gate to gate with the route arrival: crew on, clearance, pushback, taxi, takeoff, climb, centre, descent request, speed, hold, ILS, land, stand | medium airliner (A320 or B738; open) | SAEZ to a field 90+ nm away (to choose) | tech lead present, live; airliner plan with a STAR; HI-21 to HI-24 | 65 | airliner paths (decision 10), crew reads of the session and the Phase 3 gate, H1 (hold, speed, descent), H7, approach lines, arrival stand |
+| later | W2 | open exchange (stand by, held reply, first call missed, emergency) | C172 | SAEZ | invented traffic, seed search | 12+ | H4, H2, H9, Router priority |
+| later | W4 | arrival with traffic ahead (could move to the airliner: a C172 cannot fly the 210 kt it is told; undecided) | C172 | SABE (or SAEZ), ILS | traffic, seed search | 12 | H1, H2 (C edges), `landing_or_withheld`, `_runway_owed` |
+| deferred | G5 | AFIS aerodrome circuit | C172 | none chosen | none | (12, not counted) | `afis.py` (5 `.phase` writes, 3 private brain calls), H3 |
+| removed | W1 | (see section W1) | | | | | its readback cases are in R2; the taxi-layout race was dropped |
 
-Total of the active rows: 12+20+15+10+14+12+25+12+12+14+15+38 = 199 minutes (the 12 of G5 is excluded). Without A1: 161 minutes. Changes against the
-earlier list (all estimates): G2 15 to 20 (a C172 takes about 14 minutes for the 25 nm start), W3 15 to 25 (90 nm at about 110 kt, the first part at 4x),
-W4 15 to 12, W6 12 to 14, W7 10 to 15 (slower approaches, and a second one after the go-around), A1 new.
+Total of R1 to R6: 30+22+30+12+14+65 = 173 minutes (R6 is 38 plus about 27 for the route arrival). Without R6: 108 minutes.
 
-Depends on something not built yet (so the scenario cannot be recorded until it exists):
+Depends on something not built yet (so the recording cannot be made until it exists):
 
 * W2 and W4: the seed-search script (MIGRATION_LOG OPEN-4). They might also need a lenient replay mode for static queries (HI-14); undecided, postponed. The base flight is recorded first, the script runs, then the real recording is made.
-* No scenario depends on the harness extension for `SimFixes` (HI-01 in `docs/HARNESS_ISSUES.md`): all use SimBrief or no plan. A `.pln` scenario would.
-* A1 depends on the user's pre-flight choices (which airliner, GSX or not, assistance options) and on the harness crew gaps HI-21 to HI-24 (`docs/HARNESS_ISSUES.md`): it is the first recording with the crew on for a full flight, so it is also the test of those four items. It needs the tech lead present for the whole flight.
-* G1, W3 and W6 depend on a SimBrief plan for a C172 (open pre-flight item, section 0).
-* Derived recordings (section 7) are a proposal; no scenario depends on them.
+* No recording depends on the harness extension for `SimFixes` (HI-01 in `docs/HARNESS_ISSUES.md`): all use SimBrief or no plan.
+* R6 depends on the user's pre-flight choices (which airliner, GSX or not, assistance options), on the destination chosen in the centre check, and on the harness crew gaps HI-21 to HI-24 (`docs/HARNESS_ISSUES.md`): it is the first recording with the crew on for a full flight. It needs the tech lead present for the whole flight.
+* R2 and R5 depend on a SimBrief plan for a C172; R5 also on a centre position existing for the route (section 2.5 step 3b).
+* Derived recordings (section 7) are a proposal; no recording depends on them.
 * Gaps that stay uncovered because the harness cannot record them are in `docs/HARNESS_ISSUES.md`.
 
-
-Coverage gaps that no user recording can close are in section 6 (config toggles, ADS-B, VATSIM, panel buttons, exceptions as control flow).
+Coverage gaps that no user recording can close are in section 6 (config toggles, ADS-B, VATSIM, panel buttons, exceptions as control flow). Given up on 2026-12-06: the taxi-layout "absent" case (W1) and the airliner default cruise level (A1 and W3 merged).
 The traffic toggle (H9) has a synthetic stand-in; H4, H5 and H6 have cheap synthetic twins to run beside the recordings (section 7, drafts).
 Contradictions between the plan and the code are in section 8.
+
+## 1b. How the segments are joined (the flight plan of each recording)
+
+Only R1, R3 and R6 join more than one segment; R2 is G1 rewritten, R4 is W5 and R5 is W6 as written. The detail of every step is in the segment's own section; this section gives the order, the join, and what changes.
+
+### R1: G3 then G4 (VFR at SAEZ)
+* Fly G3 steps 1 to 6 as written: taxi, takeoff, circuit 1 with the touch and go, circuit 2 with the base report left out so the tower chases it.
+* Join: do NOT fly G3 steps 7 and 8 (the full stop). After the chase, climb out, `<CS>, leaving the frequency` (parser `report_leaving`; expect `frequency change approved`), and fly out 8 to 10 nm at 2,500 ft AGL, 100 kt, level. Turn back
+  and flow into G4 step 1: tune the Tower and call `five miles <direction> at two thousand five hundred, inbound for landing` (say the information letter only if you have it; do not press the panel ATIS). Then G4 steps 2 to 4 (join, final,
+  unannounced go-around below 500 ft, second circuit, landing with `full_stop`), and G3 step 8 (vacate, taxi to parking).
+* UNVERIFIED: that the brain takes an inbound call after `report_leaving` as a fresh arrival and not as a continuing circuit flight (`session.contacted`, the circuit state): observe, do not assert; if it answers oddly, the recording is still valid
+  (it is today's behaviour). One takeoff only besides the touch and go; one landing only (the touch and go is G3's own content).
+* Verify: G3's verify without the `request_landing full_stop` of circuit 3 (that call is G4's), then G4's verify; add the `report_leaving` row.
+
+### R3: W7 then G2 (arrival at SABE)
+* Start as G2: airborne about 25 nm from SABE at about FL060, heading to it, 105 to 110 kt (100 kt ground speed or more), autopilot on, 1x. Config: G2's (`destination: SABE`, `cruise_altitude_ft: 6000`), no route.
+* Join: the first transmissions take W7's weak case. As the recorder starts, tune the Approach, check in (`with you flight level zero six zero`, G2 step 1) and, as soon as you hear `radar contact` (within about 10 s), `request ILS runway <rwy>`
+  (W7 step 1). The `decision approach` row then shows where the approach came from (database or simulator); if the simulator's data had already loaded, note it and repeat once.
+* Then fly G2 steps 2 to 5 (unprompted first descent, expect-approach and vectors, approach clearance, tower, `established`, `cleared to land`), but at about 500 ft AGL on final say `<CS>, going around` (W7 step 4) and climb to the missed-approach
+  altitude. Expect the go-around instruction, the handoff back to Approach, the vectors and the approach clearance again, the tower again and `cleared to land` (W7 step 5); land and finish with G2 step 6 (rollout, Ground, inbound taxi to the stand).
+* UNVERIFIED: asking for the ILS up front may make the controller skip the unprompted first descent or the expect-approach call (G2's `why arrival` rows); if so, the recording shows what happens and the G2 rows are checked against what was
+  said, not asserted. Verify: W7's (`decision go_around seen false announced_on TWR`, two `landing_clearance`, `decision approach` source) and G2's (`descent`/`vectors`/`approach` decisions, `unprompted` rows, phases, `taxi_route inbound true`).
+
+### R6: A1 then W3 (airliner, one flight)
+* Fly A1 steps 1 to 6 (boarding, clearance with the first officer's interphone, pushback, taxi, takeoff), then the changed steps 7 to 9 (climb, centre and descent request, speed, hold, ILS: the old W3 at jet speed), then A1 steps 10 and 11
+  (landing, taxi-in and parking). Everything else is A1 as written, with the changes listed there (plan filed, no default-level check, destination 90+ nm away).
 
 ## 1. How I verified, and what is not verified
 
@@ -208,16 +230,15 @@ was asked (`controller.py:399-404`).
 
 Readbacks: read back what was actually said, numbers in words. The items the controller checks are
 `altitude_ft, heading, runway, squawk, frequency, hold_short, speed_kt` (`session.py:192-197`);
-a clearance narrows this (`required_items`), a corrected readback narrows it further (section W1).
+a clearance narrows this (`required_items`), a corrected readback narrows it further (G1, step 4).
 
 ### 2.2 Input and config
 
-Default for every scenario except W1: MIC with push to talk, to catch unexpected dialogue. The recording then holds an `stt` item for
+Default for every scenario: MIC with push to talk, to catch unexpected dialogue. The recording then holds an `stt` item for
 each call (the recognised text; the harness stores no audio, `engine_hooks.py:1884` passes `audio=None`), followed by the engine's handling
 of that text; replay uses the recorded transcript, not a recogniser. The recogniser's mistakes are therefore part of the golden: the
 verifier (V0.5) checks that each `stt` text says what the scenario's intent says, and a mis-recognised call is re-spoken, not edited.
-Typed input only for W1: its checks are clocks measured in seconds from the transmission, and typing makes the moment of the call exact
-(the line can be pre-typed and sent on the second). Typed lines go to the panel's text box (`POST /api/say` -> `engine.handle_text`,
+No recording is typed (W1 was removed, 2026-12-06; G1's waits are by the clock, not by the line). If typed input is ever needed, typed lines go to the panel's text box (`POST /api/say` -> `engine.handle_text`,
 `web/server.py:911-919`) or the `console` mode (`cli.py:1494-1505`); both end in `Engine.handle_text` and produce a `pilot_text` item
 (confidence 1.0). The `stt` path on a real Windows machine is UNVERIFIED (section 6.11). Do not change Settings or use `/flight` during a recording: config
 changes after start-up are not recorded (section 6.1). Set everything in the config file before you start.
@@ -226,7 +247,7 @@ Common config for every scenario (`CFG-BASE` = the base block in `RECORDING_GUID
 no network provider (VATSIM off), `weather.online: false` (the sim's weather drives), live ADS-B off in every scenario,
 SimBrief `load_on_start` off, `gsx.enabled: false` (A1 may turn it on, decided before the flight). Per scenario differences are listed under
 "Config": every scenario except A1 sets `flight.profile: general_aviation` and an explicit `flight.callsign` (the C172 registration; `N172SP` is
-a placeholder until the user confirms it); A1 sets `flight.profile: airliner`. The immersion switches are on only in G1 (first officer) and A1 (first officer and cabin). Language: English throughout (whether the controller speaks English at SAEZ/SABE is open, section 0). `flight.region` is left
+a placeholder until the user confirms it); A1 sets `flight.profile: airliner`. The immersion switches are on only in A1 (first officer and cabin); G1 has them off. Language: English throughout (whether the controller speaks English at SAEZ/SABE is open, section 0). `flight.region` is left
 on auto: do not pin it. The real clock,
 not MSFS time, matters in these code facts: `svfr.is_night` (`svfr.py:93-100`, `datetime.now` at `:97`; it feeds W5's Special VFR) and
 the "land after" branch of `landing_or_withheld`, which is only taken by day at the field for the ICAO/UK/DE regions
@@ -238,7 +259,7 @@ the "land after" branch of `landing_or_withheld`, which is only taken by day at 
 scenario needs, for SAEZ and for SABE. The nav data at these two fields (frequencies, SIDs, STARs, ILS) is UNVERIFIED: this is an open
 pre-flight item for the user. The user has confirmed GND and TWR exist at both and that the ATIS can be tuned; nothing else was checked.
 Also check in MSFS: the runway you start on or arrive at (SAEZ runway numbers believed 11/29 and 17/35, user to confirm), ILS where
-required, and for G1/W3/W6 that SimBrief has a C172 profile and gives a SID/STAR/step climb for it (open, section 0). Confirm the controller speaks English. If something is missing, tell me.
+required, and for G1/W6 (C172) and A1 (airliner, with a STAR) that SimBrief has a profile and gives a SID/STAR/step climb for it (open, section 0). Confirm the controller speaks English. If something is missing, tell me.
 
 ### 2.4 Phase 0.4 checks that apply to EVERY recording (V0)
 
@@ -252,10 +273,9 @@ required, and for G1/W3/W6 that SimBrief has a C172 profile and gives a SID/STAR
    `station.position`), `radio_log` items (`rk` = `pilot` rows carry `intent`, `values`, `phase`, `owed`;
    `rk` = `atc` rows carry `instruction`, `owed`, `unprompted`, `why`; `rk` = `decision` rows carry
    `fields.what`), `sim_write`, `cmd`. The guide has a 30-line timeline printer that shows exactly these.
-5. Input check (every recording except W1): each call the scenario lists has an `in stt` item, and the `stt` text (and the `pilot` row's
+5. Input check (every recording): each call the scenario lists has an `in stt` item, and the `stt` text (and the `pilot` row's
    `text`) says what the scenario's intent says (compare to the `pilot` row's `intent`; the words need not match 2.1). Flag as a recogniser
-   miss any `stt` whose text does not match the intent the scenario expects, and any `stt` with no following `pilot` row. For W1 the
-   check is the same with `pilot_text` items (typed) instead of `stt`. Also list every `stt` that is NOT in the scenario's steps: that
+   miss any `stt` whose text does not match the intent the scenario expects, and any `stt` with no following `pilot` row. Also list every `stt` that is NOT in the scenario's steps: that
    is the unexpected dialogue the MIC default is meant to catch. There must be no `traffic`-button or config-change effect (none are recorded).
 
 ---
@@ -278,6 +298,12 @@ Steps (each one is a stop point):
    us change the scenario, the airport or the plan before any flying. The positions we are unsure of are Delivery, Departure, Approach and the centre.
    Together we check DEL, GND, TWR and ATIS at both,
    SIDs and STARs, the ILS at SABE, and that a centre position exists for the W6 route (the output of this step decides whether W6 stays).
+3b. Centre check (added 2026-12-06 with the condensed list; Scenario 0 closed without it, so it is a follow-up that needs only the `freq` command and the SimBrief plans, no flying). What a centre is: the en-route
+   controller (area control centre) that works an aeroplane between Departure and Approach. WilcoATC only answers a position that is in its data, so no centre in the data for the route means nobody answers W6's calls. What is known: the
+   hand-kept files in `data/navdata/` (`sectors.csv`, `fir_frequencies.csv`) have no Argentine rows, and `sectors_faa.csv` is the 21 US centres, so the answer is only in `nav.sqlite` (built from the user's data), which the Mac does not have.
+   Check, and paste the output back: (a) for W6 (R5): `freq SAEZ` lists a centre position with a frequency, and the sector covers a 300+ nm route out of SAEZ (note its name and the route's first fixes); if not, W6 is
+   dropped; (b) for A1 (R6): choose the destination, about 90 nm or more from SAEZ, with `freq <ICAO>` listing an arrival position (Approach or Centre), Tower and Ground, and the SimBrief airliner plan giving a STAR and an ILS there;
+   if the field has no airline stand, A1 observes that (open); (c) for R2: whether SAEZ has Delivery (the user says no), and the SID the C172 plan gives.
 4. The pristine copy of `nav.sqlite`, its sha256, and sending a copy to the tech lead (replay and the seed search need the same bytes).
 5. Push to talk: set `ptt.mode` and the key or joystick button in the config, and test that a press produces an `stt` item. Also say the
    registration you will use (for example "Lima Victor Alpha Bravo Charlie, request taxi") and look at the `stt` text: whether the recogniser
@@ -306,12 +332,10 @@ in `SCENARIO_LOG.md`.
 
 ## 3. General-case scenarios
 
-### G1. IFR departure, full chain, first officer on (C172)
+### G1. IFR departure, full chain, with the readback cases (C172) (recording R2)
 
-Goal: one clean IFR departure from the ramp to the departure frequency's first step climb, in the C172, with
-the first officer switched on so the crew's reads of the session are exercised. There is no cabin crew in this scenario: it exists only for
-the airliner profile (`crew.py:713,1108,1508`, `profile.py:83`), so no cabin announcement, boarding music or applause is expected, and none
-is asserted. The pushback and the cabin are A1's.
+Goal: one clean IFR departure from the ramp to the departure frequency's first step climb, in the C172, with the readback cases of the old W1 inside its ground phase (user decision 2026-12-06). There is no first officer in
+this scenario any more (it is A1's, see "Crew" below) and no cabin crew (airliner profile only, `crew.py:713,1108,1508`, `profile.py:83`). The pushback and the cabin are A1's.
 
 Exercises (verified):
 * `Engine._update_phase` `engine.py:5018-5110` (PREFLIGHT -> TAXI_OUT -> HOLDING_SHORT -> DEPARTURE),
@@ -320,82 +344,64 @@ Exercises (verified):
 * `_delivery`/`_issue_clearance` `controller.py:1236,1313`; readback `:1064` sets `Phase.CLEARED`
   `:1109`; ground `:2007-2060`; `_issue_taxi` `:2208`; `_tower`/`_issue_takeoff` `:2345,2679`
   (`cleared_takeoff`/`phase = TAKEOFF` `:2781-2783`, the lines the plan names in H4).
+* The readback machine and its clocks (plan 4.3 MOVE of `Instruction`, 4.5 Readback, H5, H7): `READBACK_GRACE_S 35`, `READBACK_REPEAT_S 40` `session.py:68-69`, `PROMPTS_BEFORE_REISSUE 2` `:74`,
+  `ATTEMPTS_BEFORE_REISSUE 3` `:80`; `Instruction.overdue` `:137`, `prompted` `:144`, `hold_off` `:148` (the clock restarts every tick while the player, microphone or a pilot call is busy, `Engine._chase_readback`
+  `engine.py:5362-5364`; not a completion event: plan H5, see the discrepancies); `Engine._chase_readback` `:5344`, `ControllerBrain.chase_readback` `controller.py:1042`, `_insist` `:1019` (the third prompt rereads the whole
+  instruction, `:1031-1036`), `_settle_pending` `:945`, `_check_readback` `:1064` (narrowing `outstanding` `:1134`; reissue after 3 wrong `:1137-1147`), `Instruction.mismatches` `session.py:168`, "pending dropped when you
+  call another station" `controller.py:963-965`.
 * Watches: `SurfaceWatch` `watch.py:65`, `DepartureWatch`/`ClimbWatch`/`SidWatch` `departure.py:61,173,247`
   (engine `_work_the_departure` `:4560`, `_work_the_climb` `:4589`), handoffs `_hand_off_on_phase` `:5395`.
 * `Engine.apply_flight_plan` `engine.py:928` (config bag writes `plan_runways`, `plan_fixes`, `route`:
   4.9 PARALLEL "Config bag").
 * Ground layout asked on a worker once the aeroplane is on the ground at a field
-  (`follow_ground_layouts` `:3673`, `_ask_for_ground` `:3746`): H6 (present case; W1 covers the absent case).
-* Crew: `crew.follow` (`engine.py:3507`) and `crew.confirm` (`engine.py:3050-3054`, `crew.py:2770`):
-  the `CrewConfirm` effect and the crew reads of the session (plan 2.4). `crew.py:2243` reads
-  `session.log` and `crew.py:2248` reads `session.last_clearance`: both are on the plan's Phase 3 "dead
-  field" list (see "Plan discrepancies"), so this scenario is the gate for that deletion. The first officer needs only
-  `immersion.enabled` and `immersion.copilot` (`crew.py:722-723`), not the airliner profile. Which first-officer cues (callouts,
-  checklists) a C172 gets is class-dependent and UNVERIFIED (`crew.py:700-752`): observe the `ui` crew items, assert only the interphone
-  answers and the confirmations.
-* Note: `quiet_enough()` includes `cabin.busy` (`engine.py:5244-5253`). With the cabin refused by the profile it has nothing to say here; the
-  effect of the cabin on the timing of unprompted ATC calls is A1's.
+  (`follow_ground_layouts` `:3673`, `_ask_for_ground` `:3746`): H6, the PRESENT case only (the absent case went with W1).
+* Crew: not exercised here. `crew.py:2243` reads `session.log` and `crew.py:2248` reads `session.last_clearance`, both on the plan's Phase 3 "dead field" list (see "Plan discrepancies"); the gate for that deletion is now
+  A1 step 2 (the interphone), because A1 already runs the crew and a first officer is not tied to the profile (`crew.py:722-723`, only `immersion.copilot`).
 
-Needs: no traffic. A SimBrief plan for a C172 (panel button, see guide): OPEN pre-flight item, the user has not confirmed that his SimBrief has a
-C172 profile (section 0). Weak-spot role: none, this is the baseline.
+Needs: no traffic. A SimBrief plan for a C172 (panel button, see guide): the user has one (2026-12-06, from the reverted G1 commit `1d47dcf`); whether it gives a SID and a step climb is still to be seen. Weak-spot role: the readback cases.
 
 Time requirement (a precondition, by the computer's REAL clock at the field, not the simulator's time or weather): none known. `is_night` is called only at `controller.py:2626` and `svfr.py:131`, and nothing in this scenario depends on them. Record in daylight anyway so every recording is comparable.
 
 Preconditions:
-* Airport: SAEZ (Ezeiza). GND and TWR are user-confirmed; Delivery, Departure and a SID in the plan are UNVERIFIED (nav data check,
-  section 2.3). If there is no Delivery position, the clearance steps 2 and 3 do not apply: note it and start at step 5. Layout in the
-  sim. Destination SABE. Aircraft: the MSFS C172 (IFR-capable), on the ramp; callsign `N172SP` as a placeholder for the registration
-  the user will say (config `flight.callsign`, wins over the sim's, `engine.py:1627-1633`; for the general-aviation profile an explicit
-  callsign is the one used, and the simulator's tail number or callsign only a fallback, `engine.py:1629-1633`). Weather: any, wind not calm.
-* Config: CFG-BASE plus `immersion.enabled: true`, `immersion.copilot: true`, `immersion.cabin: false`,
-  `immersion.confirmations: true`, `immersion.interphone: true`, `immersion.radio_readbacks: false`,
-  `gsx.enabled: false` (a C172 is not pushed back; the `Ground("pushback")` effect, `engine.py:3045-3046`, is A1's),
-  `flight: {callsign: N172SP, ifr: true, profile: general_aviation}`.
-* MSFS: on the ramp, battery and avionics on (the radio needs power, `engine.py:2920`), engine off (the user starts it, step 5),
-  parking brake set. COM1 on the ATIS.
-* SimBrief plan for a C172 (SAEZ -> SABE) with a SID and a cruise level of FL040, FL045 or FL060: OPEN (section 0). If SimBrief gives none, say so
-  before flying. Its cruise level becomes `flight.cruise_altitude_ft` through `apply_flight_plan` (`engine.py:937-938`).
-* Load the SimBrief plan (SAEZ -> SABE) from the panel button AFTER the recorder started: recorded path `apply_flight_plan`. Never
-  `load_on_start` (a worker thread that replay would run against the real network, `engine.py:910-926`) and never a `.pln` (OPEN-1,
-  section 6.6).
+* Airport: SAEZ (Ezeiza). GND, TWR and Approach exist; there is NO Delivery (user, 2026-12-06, from the reverted G1 commit `1d47dcf`), so Ground issues the clearance. A SID in the plan and the Departure frequency are UNVERIFIED
+  (nav data check, section 2.3). Layout in the sim. Destination SABE. Aircraft: the MSFS C172 (IFR-capable), on the ramp; callsign `LVSKY` (no dash, the registration; SimBrief also sets it; user, 2026-12-06; config `flight.callsign`,
+  wins over the sim's, `engine.py:1627-1633`; the Scenario 0 log says `LV-SKY`, the later user statement wins and is to be confirmed at the explanation). Weather: any, wind not calm.
+* Config: CFG-BASE plus `immersion.enabled: false` (no first officer, no cabin, no interphone; A1 has them), `gsx.enabled: false` (a C172 is not pushed back; the `Ground("pushback")` effect, `engine.py:3045-3046`, is A1's),
+  `flight: {callsign: LVSKY, ifr: true, profile: general_aviation}`.
+* MSFS: on the ramp, battery and avionics on (the radio needs power, `engine.py:2920`), engine off (the user starts it, step 5), parking brake set. COM1 on Ground. Do not press the panel's ATIS or briefing buttons (HI-04) and do not tune
+  the ATIS: the ATIS is not part of this scenario (user, 2026-12-06), so no call says "information <letter>".
+* SimBrief plan for a C172 (SAEZ -> SABE) with a SID and a cruise level of FL040, FL045 or FL060. If SimBrief gives no SID, say so before flying. Its cruise level becomes `flight.cruise_altitude_ft` through `apply_flight_plan`
+  (`engine.py:937-938`). Load it from the panel button AFTER the recorder started: recorded path `apply_flight_plan`. Never `load_on_start` (a worker thread that replay would run against the real network,
+  `engine.py:910-926`) and never a `.pln` (OPEN-1, section 6.6).
 
-Steps (do, say, expect):
-1. Press ATIS in the panel (`play_atis` is a recorded entry point). Note the letter. Expect: an ATIS
-   transmission (`tx` with `station.position == "ATIS"`).
-2. COM1 to Delivery. Say (naturally) `<DEL>, <CS>, IFR to <city>, information <letter>, request clearance`.
-   Expect: IFR clearance with SID, altitude, departure frequency, squawk; `rk atc instruction
-   ifr_clearance`, `owed` non-empty.
-3. Read it back as you would on the radio but WITHOUT the "expect flight level ..." clause:
-   `<CS>, cleared to <city> via <SID>, then as filed, maintain <initial altitude>, departure frequency
-   <f>, squawk <code>`. Expect: `readback correct` and the Ground handoff (words not asserted); the next
-   `pilot` row shows `phase cleared`. (Reading back the "expect flight level" clause is refused today,
-   see W1 case 2.)
-4. Interphone: `First officer, what was our clearance` then `First officer, what did they say`.
-   Expect: nothing on the radio (`kind tx` absent), `radio_log rk interphone`, crew speech in the crew
-   log. This is the only recorded use of `last_clearance` and `session.log`.
-5. Start the engine (the user's own C172 procedure). COM1 to Ground. `<GND>, <CS>, at the ramp, request taxi`. No pushback in this scenario
-   (the C172 is not pushed back; the brain's pushback approval does not depend on the profile, `controller.py:2021-2023`, and with `gsx.enabled: false` an approval starts nothing, `engine.py:2382-2383`; the
-   pushback effect is A1's). Expect: route on the simulator's taxiways (`decision taxi_route source
-   simulator`), hold short of the first runway crossed, readback required: read back runway and hold-short.
-6. Taxi (4 to 8 minutes). Phase goes TAXI_OUT then HOLDING_SHORT at the runway end.
-7. Expect the Ground handoff to Tower (unprompted `why handoff`). COM1 to Tower. `<TWR>, <CS>, holding
-   short runway <rwy>, ready for departure`. Expect `cleared for takeoff` (with `rnav to <fix>` if the SID
-   starts with an RNAV path, `controller.py:2791-2818`); read back `runway <rwy>, cleared for takeoff, <CS>`
-   (answered with silence by design, `controller.py:1126-1127`).
-8. Take off. Expect the tower's unprompted `contact Departure <f>` after about 700 ft AGL
-   (`HANDOFF_ABOVE_AGL_FT` `engine.py:5392`). Read the frequency back and tune it.
-9. `<DEP>, <CS>, passing <altitude>, climbing <altitude>` (C172 levels: the climb is to the plan's FL040, FL045 or FL060 or the controller's
-   own step; the controller gives the level, observe, do not assert). Expect radar contact, then an unprompted step
-   climb or direct as the plan dictates (`why climb`/`sid`). Stop after the first step climb or the
-   handoff towards the centre, whichever comes first.
+Steps (do, say, expect). The clocks run from the end of YOUR transmission; real playback adds a few seconds before each one starts. Everything is by push to talk. Use a watch: the waits are the point.
+1. Load the SimBrief plan from the panel (after the recorder started).
+2. COM1 Ground. Say (naturally) `<GND>, <CS>, IFR to <city>, request clearance`. Expect: IFR clearance with SID (or radar vectors), altitude, departure frequency, squawk, and the "expect flight level" clause only if the level is above the
+   initial altitude (observe which); `rk atc instruction ifr_clearance`, `owed` non-empty. SAEZ has no Delivery, so no handoff follows (`controller.py:2036-2052`, "no delivery here, so ground issues it").
+3. READBACK CASE 1, silence. Do not read back for 2 minutes. Expect prompt 1 about 35 s after the end of the transmission (`why readback_chase`, `read back <items>`), prompt 2 about 40 s later, and at about 115 s the whole
+   instruction repeated (`I say again, ...`).
+4. READBACK CASE 6, the clearance read back. Read it back WITH the "expect flight level" clause exactly as spoken (if the clearance has none, say so: the first half of this case is lost, the second half stands). Expect
+   `negative, climb and maintain <initial>, read back` (today's parser takes the last altitude said; the known quirk, `docs/REPLAY_FORMAT.md:129-131`). Then read back with ONE item wrong, a DIFFERENT item the second time
+   (altitude right, squawk wrong). Expect `readback correct` anyway (after the first correction only the corrected item is judged, `outstanding`, `controller.py:1134`, `session.py:168-190`). Pin that. The next `pilot` row shows `phase cleared`.
+5. Start the engine (the user's own C172 procedure). Stay on Ground. `<GND>, <CS>, at the ramp, request taxi`. No pushback in this scenario (the brain's pushback approval does not depend on the profile, `controller.py:2021-2023`, and
+   with `gsx.enabled: false` an approval starts nothing, `engine.py:2382-2383`). Expect: route on the simulator's taxiways (`decision taxi_route source simulator`), hold short of the first runway crossed, readback required.
+   Do NOT read it back yet.
+6. READBACK CASES 4 and 3, while the taxi readback is owed. First `<CS>, say again`: expect `I say again, <instruction>` verbatim. Then `<GND>, <CS>, request pushback` (a different intent): expect `read back <items>` (the controller
+   insists before working anything new, `_settle_pending` `:1017`); nothing is approved (if `push and start approved` comes instead, note it).
+7. READBACK CASE 2, three wrong. Read back the runway wrong twice (`runway <wrong>, <CS>`). Expect a correction each time; the third wrong readback gets the whole instruction repeated. Then read back correctly: `readback correct`.
+8. Taxi (4 to 8 minutes). Phase goes TAXI_OUT then HOLDING_SHORT at the runway end. OPTIONAL, READBACK CASE 7, only if Ground answers it: at the hold line say `<GND>, <CS>, request taxi` again, do not read the new instruction back, tune the
+   Tower and call `<TWR>, <CS>, holding short runway <rwy>, ready for departure`. Expect the tower to answer normally (the old pending is cleared silently, `controller.py:963-965`). If Ground answers with something else, skip the case and note it.
+9. Expect the Ground handoff to Tower (unprompted `why handoff`). COM1 to Tower. `<TWR>, <CS>, holding short runway <rwy>, ready for departure` (skip if step 8 already did it). Expect `cleared for takeoff` (with `rnav to <fix>`
+   if the SID starts with an RNAV path, `controller.py:2791-2818`); read back `runway <rwy>, cleared for takeoff, <CS>` (answered with silence by design, `controller.py:1126-1127`).
+10. Take off. Expect the tower's unprompted `contact Departure <f>` after about 700 ft AGL (`HANDOFF_ABOVE_AGL_FT` `engine.py:5392`). Read the frequency back and tune it.
+11. `<DEP>, <CS>, passing <altitude>, climbing <altitude>` (C172 levels: the climb is to the plan's FL040, FL045 or FL060 or the controller's own step; the controller gives the level, observe, do not assert). Expect radar contact, then
+    an unprompted step climb or direct as the plan dictates (`why climb`/`sid`). Stop after the first step climb or the handoff towards the centre, whichever comes first.
 
-Verify (0.4): phases on the `pilot` rows read `preflight` (clearance call), `cleared` (taxi call),
-then `taxi_out`/`holding_short` on the Tower call, then `departure` on the Departure call; no row ever
-shows `pushback` (that phase is never assigned in the code, see section 8). One `decision taxi_route`
-with `source simulator`. One `rk atc instruction ifr_clearance` and one `readback correct`. At least one
-`unprompted` row with `why` in {`handoff`, `climb`, `sid`, `departure`}. An `interphone` row and no `tx`
-for it. No `cmd` for `gsx.start_pushback`. `ui` items with `ev == "crew"` may appear (first officer); no cabin item is expected, and an
-absent cabin cue here is correct (profile).
+Verify (0.4): phases on the `pilot` rows read `preflight` (clearance call), `cleared` (taxi call), then `taxi_out`/`holding_short` on the Tower call, then `departure` on the Departure call; no row ever shows `pushback` (that phase is
+never assigned in the code, see section 8). The readback clocks: the chase `rk atc` rows (`unprompted true, why readback_chase`) at 35 s, then about 40 s later, and a reissue text starting `I say again` at about 115 s, each within 2 s;
+the narrowing case shows `readback correct` after a wrong squawk; the `pilot` row of the late clearance call shows `phase preflight` and the one after the readback `cleared`; the `owed` lists match the instruction kinds
+(`ifr_clearance`, `taxi`). One `decision taxi_route` with `source simulator`. At least one `unprompted` row with `why` in {`handoff`, `climb`, `sid`, `departure`}. No `cmd` for `gsx.start_pushback`. No `interphone` row and no
+`ui` item with `ev == "crew"` (the crew is off). If SAEZ does answer a Delivery call in the nav data, the scenario still uses Ground only: note it.
 
 ### G2. IFR arrival, ILS, no route, down to the taxi-in
 
@@ -582,82 +588,17 @@ Verify: `decision afis` rows with `said` in {`departure_information`, `takeoff`,
 
 ## 4. Weak-spot scenarios
 
-### W1. Readback timing matrix, with the taxi layout racing the first call
+### W1. REMOVED (user decision 2026-12-06)
 
-Input: TYPED, the only scenario that is not MIC. Reason: every check is a clock measured from the end of a transmission (35 s, 40 s,
-115 s) and the first call must land within 5 seconds of the first tick; a typed line can be pre-typed and sent on the second, a spoken
-one adds recognition delay and a recogniser variable. The verifier uses `pilot_text` items for this recording.
+Removed as a scenario. The old text is in git history (`git show 51b39cd:docs/scenarios/SCENARIOS.md`).
 
-Goal: pin every readback clock and branch the Readback machine inherits (plan 4.3 MOVE of `Instruction`
-and helpers, 4.5 Readback machine, H5, H7) and the layout-absent-then-present taxi (H6), in one
-cold-start session on the ground. Nobody flies.
-
-Exercises (all verified in the headless fixture, times measured there):
-* Constants `READBACK_GRACE_S 35`, `READBACK_REPEAT_S 40` `session.py:68-69`, `PROMPTS_BEFORE_REISSUE 2`
-  `:74`, `ATTEMPTS_BEFORE_REISSUE 3` `:80`; `Instruction.overdue` `:137`, `prompted` `:144`, `hold_off` `:148`.
-  `issued_at` defaults to the moment of composition (`session.py:97`); "starts when it finished playing" is
-  implemented by `hold_off` restarting the clock every tick while the player, microphone or the pilot call is busy
-  (`Engine._chase_readback` `engine.py:5362-5364`), not by a completion event (plan H5; see discrepancies).
-* `Engine._chase_readback` `:5344`, `ControllerBrain.chase_readback` `controller.py:1042`, `_insist` `:1019`
-  (third prompt rereads the whole instruction, `:1031-1036`), `_settle_pending` `:945`, `_check_readback`
-  `:1064` (narrowing `outstanding` `:1134`; reissue after 3 wrong `:1137-1147`), `Instruction.mismatches`
-  `session.py:168`, "pending dropped when you call another station" `controller.py:963-965`.
-* `_old_information` `controller.py:634` (stale ATIS letter).
-* Layout: `ground_layout` `engine.py:3658`, `_ask_for_ground` `:3746` (worker, once per field, only with a live
-  simulator), `_layout_for`/`_safely_plan` `controller.py:2095,2140`, `decision taxi_route source invented|simulator`
-  `:2226-2235`. Plan H6, H8 (only the "absent" half; the exception half cannot be forced).
-* Taxi planning reads `traffic.ground_occupancy` only when traffic is on (`controller.py:2104-2113`): not here.
-
-Needs: none. Traffic off.
-
-Time requirement (a precondition, by the computer's REAL clock at the field, not the simulator's time or weather): none known. `is_night` is called only at `controller.py:2626` and `svfr.py:131`, and nothing in this scenario depends on them. Record in daylight anyway so every recording is comparable.
-
-Preconditions: SAEZ with Ground and Tower (user-confirmed) and Delivery if the nav data has one (UNVERIFIED; case 6 below needs it, skip
-it otherwise); ramp or stand with a layout. Aircraft the MSFS C172, callsign `N172SP` (placeholder, section 0); cold start
-with battery and avionics on, engine off, parking brake set. Config: CFG-BASE plus `flight: {callsign: N172SP, ifr: true, profile: general_aviation}` and
-`gsx.enabled: false` (you do not move; nobody flies). Start the recorder, load MSFS on the ramp, and have the first line already typed.
-
-Steps (note the clock: seconds from your transmission; these are the verified fixture timings; real playback
-adds a few seconds before each clock starts):
-1. Within 5 seconds of the recorder's first tick, COM1 Ground. `<GND>, <CS>, request taxi`. Expect a taxi
-   instruction whose route is invented (`decision taxi_route source invented why the simulator has not
-   described this airport`) with a hold-short and readback required. If the layout had already loaded
-   (`source simulator`), you were too slow: restart the recording, this half is the point.
-2. Case 1, silence: do not read back for 2 minutes. Expect prompt 1 about 35 s after the end of the transmission
-   (`why readback_chase`, `read back <items>`), prompt 2 about 40 s later, and at about 115 s the whole instruction
-   repeated (`I say again, ...`). Then read it back correctly (a late readback after a reissue). Expect `readback correct`.
-3. Case 2, three wrong: `<GND>, <CS>, request taxi` again (same intent as the pending one is answered, not
-   insisted). Read back the runway wrong twice (`runway <wrong>, <CS>`). Expect a correction each time; the third
-   wrong readback gets the whole instruction repeated. Then read back correctly.
-4. Case 3, new request while a readback is owed: `request pushback` (a different intent; verified on the fixture with an airliner, the intent does not
-   depend on the profile). Expect `read back
-   <items>` (the controller insists before working anything new, `_settle_pending` `:1017`). Nothing is approved, so no pushback is called (and with `gsx.enabled: false` an approval would start nothing anyway, `engine.py:2382-2383`); if it
-   is approved instead (`push and start approved`), note it.
-5. Case 4, `say again` while owed. Expect `I say again, <instruction>` verbatim.
-6. Case 5, wait 60 seconds so the layout is certainly loaded, then `request taxi` again at a new stand or the same.
-   Expect `decision taxi_route source simulator` (and, if the route is longer than five taxiways, a cut route:
-   `rest_of_taxi` `controller.py:2162` gives the rest at the split point if you taxi there; optional).
-7. Case 6, the clearance side (no cruise level is filed in this scenario, so the C172 gets the default for a general-aviation flight, 9000 ft,
-   `controller.py:4671`; the "expect flight level" clause exists only if that is above the initial altitude, which is nav data and UNVERIFIED:
-   if the clearance has no such clause, say so, the first half of this case is lost, the second half still stands): COM1 Delivery, `<DEL>, <CS>, IFR to <city>, information <WRONG letter>, request
-   clearance`. Expect the clearance plus the current letter told (`_old_information`, `decision atis_letter_old`). Read back with the
-   expect-flight-level clause included, exactly as spoken. Expect `negative, climb and maintain <initial>,
-   read back` (today's parser takes the last altitude said; this is the known quirk the synthetic golden shows,
-   `docs/REPLAY_FORMAT.md:129-131`). Then read back with one item wrong in a DIFFERENT item the second time
-   (altitude right, squawk wrong). Expect `readback correct` anyway (verified: after the first correction only the
-   corrected item is judged, `outstanding`, `controller.py:1134`, `session.py:168-190`). Pin that.
-8. Case 7, frequency change with a readback owed: get a fresh taxi instruction at Ground, do not read it back, tune the
-   Tower and call `<TWR>, <CS>, holding short runway <rwy>, ready for departure`. Expect the tower to answer normally
-   (the old pending is cleared silently, `controller.py:963-965`).
-9. Stop. Do not take off.
-
-Verify: the five clock events exist in order with intervals within 2 s of 35, 40, 40 and a reissue text starting
-`I say again`; every `rk atc` row for a chase has `unprompted true, why readback_chase`; the first `decision
-taxi_route` is `invented`, a later one `simulator`; the `pilot` rows' `owed` lists match the instruction kinds
-(`taxi`, `ifr_clearance`); the narrowing case shows `readback correct` after a wrong squawk; the recording has a
-`unit_begin` named `worker:WilcoATC-taxi-<ICAO>` (the layout read, `engine.py:3764`); the `pilot` row of the late clearance call shows `phase
-taxi_out` and the one after the readback shows `cleared` (the phase goes BACK to cleared, verified in the fixture, `controller.py:1109`). If the layout was already
-present at step 1 reject and re-record.
+* DROPPED for good: the taxi-layout race (first call within 5 s of the first tick, `decision taxi_route source invented`) and its "restart if you were too slow" risk: the user judged it unlikely to be hit in real use.
+  Consequence: the "absent" half of H6 for the TAXI layout is covered by no recording. The approach-data half is covered by R3 (W7).
+* DROPPED with it: the stale-ATIS-letter case (`decision atis_letter_old`; G1 has no ATIS and no Delivery), the optional `taxi_rest` cut route, and the "wait 60 s then `source simulator`" case (R2 gets `source simulator` anyway).
+* FOLDED into R2 (section G1, ground phase), all by MIC now (the old typed-input reason, exact timing, goes away because only the waiting matters): the silence case with the chase prompts at about 35 s and 40 s and the
+  full reissue at about 115 s, the three wrong readbacks, a new request while a readback is owed, "say again" while owed, the clearance read back with the expect-level clause (refused today) and then with a wrong squawk
+  (the narrowing), and, optionally, a frequency change with a readback owed.
+* The synthetic twin S-RB (section 7) covers the same clocks on the virtual clock; R2 adds real playback timing.
 
 ### W2. Open exchange: "stand by", the held reply, a first call that goes unanswered, an emergency that never waits
 
@@ -737,6 +678,9 @@ Verify: at least one each of `decision congestion` with `said nothing why first 
 re-fly with the next seed from the scan if fewer than two of the three decision kinds occurred; report which are missing.
 
 ### W3. IFR arrival on a filed route: early descent, STAR, hold, speed
+
+**MOVED INTO A1 (recording R6), user decision 2026-12-06:** a 90 nm arrival at C172 speed is too long to fly. The steps below are flown by the airliner inside A1 (steps 8 and 9 there, at jet speed, with the
+`unable, above 250 kt` branch now reachable). The text is kept as the source of the code references and the checks; ignore its C172 preconditions (4x sim rate, 100 kt, C172 profile).
 
 Goal: the route-aware branches of ArrivalWatch that need a loaded route (hold fix, STAR, crossing restrictions) and the
 brain request handlers that call the watch's privates: the H1 cycle.
@@ -956,18 +900,17 @@ that differs from the second one if data arrived in between; `pilot` row `phase`
 
 ## 4a. Airliner scenario
 
-### A1. Airliner gate to gate, SAEZ to SABE, no plan filed (immersion on)
+### A1. Airliner gate to gate, SAEZ to a field 90+ nm away, plan filed, with the route arrival of the old W3 (immersion on) (recording R6)
 
 Kind: airliner, the only one. Aircraft: a medium airliner, A320 or B738, whichever the user has in MSFS 2024, NOT a heavy (open, section 0).
-`flight.profile: airliner`, `flight.ifr: true`, NO SimBrief plan and NO `flight.cruise_altitude_ft`. Spoken callsign: `ARG123`.
+`flight.profile: airliner`, `flight.ifr: true`, an airliner SimBrief plan loaded from the panel after start-up (its level becomes `flight.cruise_altitude_ft`).
 
 Callsign, checked on the Mac (not in the simulator): `every_language("ARG123", "A320", dialect="icao", airline=True)` gives "Argentina one two three" for the
 full and the short form, and `IntentParser` parsed `request_clearance` and `request_pushback` calls that use it. `DAL123` gives "Delta one two three"
 the same way. UNVERIFIED for the real flight: which airline form the user will say, and how the recogniser hears it.
 
-Goal: the airliner profile's own code paths in one gate-to-gate flight, with the first officer and the cabin crew switched on, and the
-default cruise level shown by what the controller says, since the flight is far too short to reach it. Covered here and in no other scenario
-(section 0, decision 10): the default cruise level, the airliner approach lines, the airline stand on the taxi-in, the airline callsign form, the airliner-only touchdown
+Goal: the airliner profile's own code paths and the route arrival of the old W3 (early descent request, STAR, speed, hold, ILS) in one gate-to-gate flight, with the first officer and the cabin crew switched on. Covered here and in no other scenario
+(section 0, decision 10): the airliner approach lines, the airline stand on the taxi-in, the airline callsign form, the airliner-only touchdown
 callouts and the cabin crew (the `crew.py` reads of the session, the future SessionView).
 
 HOW THIS ONE IS FLOWN: it is a LIVE GUIDED FLIGHT. The user does not know how to fly the airliner. He starts the engines with Ctrl+E (MSFS automatic
@@ -977,18 +920,12 @@ names, speeds, flap settings, the way to shut down) are NOT written here: they d
 aircraft's own documentation, and they are UNVERIFIED for the type until it is chosen.
 
 Exercises (every `file:line` read in this tree):
-* The default cruise level: `ControllerBrain._default_cruise` `controller.py:4662-4671` (35000 for a heavy or super `:4668`, 33000 for another airliner
-  `:4670`, 9000 otherwise `:4671`), used at `:1322` (the clearance), `:4204` (the radar check-in) and `:4708` (`_next_level_up`, a request for a climb with no level).
-  Where that level is actually SAID, read in the code: (1) in the IFR clearance, as "expect flight level three three zero N minutes after departure": `cruise` goes
-  into `p.ifr_clearance(cruise_altitude=cruise, expect_minutes=...)` (`controller.py:1355`) and `phraseology.py:395-401` adds the clause when the cruise
-  is above the initial altitude; the minutes come from `Route.minutes_to_cruise` with no route (`controller.py:1434`, `route.py:211-213`: 18 for 33000 ft, VERIFIED
-  by running it; the log row is `decision clearance ... minutes_from rate`). (2) NOT on the departure check-in: with `realism.climb_steps` on (default, `config.py:1360`) and the
-  aeroplane climbing, the check-in answer is `_climbing_check_in` (`controller.py:4245-4248`), whose step is `departure_step`, capped at `departure_top(cruise)` =
-  min(cruise, 17000) (`climb.py:44,97-117`): the default changes WHICH step is given, but the words say a level of 17000 ft or lower, never FL330. The other branch, `climb_to = cruise`
-  (`controller.py:4211-4222`), says the cruise itself and is reached only if that stepping path is not taken. (3) `_next_level_up` (`:4708`) only if the pilot asks for
-  a climb with no level while within 4000 ft of 33000: not reachable in this flight. The departure watch and the handoff test use `session.cruise_altitude_ft`, which is 0 here
-  (`departure.py:202`, `engine.py:5649`), so with no filed level they do not step the climb on their own. The arrival does not use the default: `arrival.py:499` takes the
-  filed level, else the route's, else the level the aeroplane is at.
+* The default cruise level is NOT exercised any more. The old A1 filed no plan so that `ControllerBrain._default_cruise` `controller.py:4662-4671` (33000 for a medium airliner) was spoken in the clearance ("expect flight level
+  three three zero"). The old W3 arrival needs a filed plan (STAR, route fix), and a plan's level overrides the default (`engine.py:937-938`), so the two cannot be one flight (user decision 2026-12-06: merge, give up the default-level check).
+  The clearance now says the plan's level. Where the default is read (`:1322`, `:4204`, `:4708`) is listed in section 6.12 as not covered by any recording.
+* The old W3 arrival (section W3 has the code references): `_answer_hold` `controller.py:4796` -> `arrivals._give_hold` `arrival.py:1081`; `_answer_speed` `:4771`; `_descent_asked_early` `:4817` -> `_descent_point` `arrival.py:399`,
+  `_first_descent` `:465`; `_issue_approach` `:4425` ending a requested hold; `ArrivalWatch._holding`/`_leave_hold`; `_star_path` family `arrival.py:1160-1209`; `time.time()` in `_give_hold` (`controller.py:4807`) and `_holding` (`arrival.py:1014`):
+  plan H1 and H7. The code assumes jet speeds (210/160 kt, `arrival.py:136-137`), which this aeroplane can fly.
 * The approach lines: `plan_approach(..., airliner=...)` `approaches.py:319-357` (AIRLINER_LINES LNAV/VNAV and LNAV `:257`, category C `:345`, RNP AR only for an
   airliner `:348,357`), called from `controller.py:3636-3639` and `arrival.py:931`. An ILS request does not show the difference between the two profiles; it shows
   that this path runs with `airliner=True`.
@@ -1007,18 +944,19 @@ Exercises (every `file:line` read in this tree):
 * The ATC chain as in G1 and G2 (clearance, ground, tower, departure, vectors, approach clearance, landing, taxi-in), without a plan: `no flight plan loaded` is logged
   (`engine.py:1756-1760`), so the clearance carries no planned SID and says radar vectors (`controller.py:1331-1338`, `p.ROUTE_RADAR_VECTORS`; UNVERIFIED that no SID is named for SAEZ).
 
-Needs: no traffic, no SimBrief plan. The tech lead present, live, for the whole flight. ADS-B and VATSIM off as always.
+Needs: no traffic; an airliner SimBrief plan with a STAR (panel button). The tech lead present, live, for the whole flight. ADS-B and VATSIM off as always.
 
 Time requirement (a precondition, by the computer's REAL clock at the field, not the simulator's time or weather): record in real-world DAYLIGHT. In the ICAO region the code calls it night when the sun is more than 6 degrees below the horizon (`svfr.py:66-67,93-100`). Buenos Aires is UTC-3, so about 08:30 to 17:30 local is daylight all year. Why: the arrival's "land after" branch only runs in daylight (`controller.py:2625-2626`); a night recording would exercise another branch (and a night departure adds the cabin's `cabin_dim` cue, `crew.py:867-868`).
 
 Preconditions:
-* Airports: SAEZ departing, SABE arriving (about 17 nm apart, the user's figure). Delivery, Departure or Approach, Tower and Ground at both and the ILS at SABE: UNVERIFIED nav data (section 2.3).
-  Airline stands at SABE: UNVERIFIED and open (section 0).
+* Airports: SAEZ departing; the destination is a field about 90 nm or more from SAEZ with an ILS, a STAR, an arrival position (Approach or Centre), Tower, Ground and, ideally, an airline stand. Which field is OPEN: it is chosen with
+  the user in the centre check of Scenario 0 (section 2.5 step 3b), from the `freq` and nav data output. SABE is too close (about 17 nm), so the old A1 pair no longer works. The plan is an airliner SimBrief plan with a STAR and a route fix
+  30 to 60 nm before the field. Delivery, Departure and Ground at SAEZ: UNVERIFIED nav data (section 2.3). Airline stands at the destination: UNVERIFIED and open (section 0).
 * Config (CFG-BASE plus):
   `immersion: {enabled: true, copilot: true, cabin: true, confirmations: true, interphone: true, radio_readbacks: false}`;
   `gsx: {enabled: true}` (decided before the flight: with it the engine calls the pushback, GSX or the simulator's own tug, `engine.py:2375-2390`,
   `gsx.py:560-583`; how that behaves in MSFS 2024 is UNVERIFIED; with it off the engine calls nothing and the pushback is the user's own, method UNVERIFIED);
-  `flight: {callsign: ARG123, departure: SAEZ, destination: SABE, ifr: true, profile: airliner}` and NO `cruise_altitude_ft`.
+  `flight: {callsign: ARG123, ifr: true, profile: airliner}` (departure, destination and the cruise level come from the plan through `apply_flight_plan`).
   The aircraft type follows the simulator (`engine.py:1635-1654`).
 * Harness gaps this recording meets (`docs/HARNESS_ISSUES.md`): the crew has never run under the harness (HI-21); `Synthesizer` is faked in replay, so anything that depends
   on audio length, such as PA durations and the timing of cues, can differ from the live run (HI-22); the announcement library on disk decides which cabin PA plays and its
@@ -1032,16 +970,17 @@ Preconditions:
 * Decide together before the flight, each UNVERIFIED because none of it was checked: whether MSFS's own ATC is off; use of the aircraft's autopilot; auto-rudder and takeoff
   assistance; an AI copilot; the way to push back without GSX; the way to shut the engines down at the stand; how to power the aircraft from cold at the gate. The tech lead
   assumes none of these.
-* Weather: any, wind not calm. MSFS: at an airline gate at SAEZ, parking brake set, nothing started. COM1 on the ATIS. Never a `.pln`; no SimBrief at all.
+* Weather: any, wind not calm. MSFS: at an airline gate at SAEZ, parking brake set, nothing started. COM1 on the ATIS. Load the SimBrief plan (SAEZ -> the destination) from the panel AFTER the recorder started (never a `.pln`, never `load_on_start`; do not press the panel's ATIS or briefing buttons).
 
 Steps (the tech lead speaks first; every call is by push to talk and is recorded as an `stt` item; the user's words need not match the phrases):
 1. BOARDING AND START. Tech lead: "Power up as I say" (the switches are the aircraft's own, read out). "Press ATIS in the panel; write down the letter." Expect an ATIS `tx`.
    Tech lead: "Now Ctrl+E" (automatic engine start). Expect, once the engines run with the aeroplane still at the stand: a cabin `ui` item (`ev == "crew"`) for the boarding announcement
    within seconds, boarding music (a bed, not a queue item) and a boarding-complete announcement about 150 s later (`crew.py:827-831`).
-2. CLEARANCE. Tech lead: "Tune Delivery." User: `<DEL>, Argentina one two three, IFR to Aeroparque, information <letter>, request clearance` (any natural words). Expect an IFR clearance
-   with radar vectors, an initial altitude, the departure frequency, the squawk and "expect flight level three three zero, N minutes after departure" (the default cruise level, appearance 1). Tech lead: "Read back like this,
-   and leave out the expect clause" (reading it back is refused today, W1 case 2): route, initial altitude, frequency and squawk. Expect `readback correct`. Optional, as G1 step 4:
-   `First officer, what was our clearance`: no `tx`, an `interphone` row and crew speech (the crew's reads of `last_clearance` and `log`).
+2. CLEARANCE. Tech lead: "Tune Delivery" (if the nav data has no Delivery at SAEZ, Ground issues it: the scenario in G1 says so). User: `<DEL>, Argentina one two three, IFR to <destination>, information <letter>, request clearance` (any natural words;
+   the information letter only if the ATIS was heard; do not press the panel's ATIS or briefing buttons). Expect an IFR clearance with the planned SID or radar vectors, an initial altitude, the departure frequency, the squawk and, when the
+   planned level is above the initial altitude, "expect flight level <the plan's level>, N minutes after departure". Tech lead: "Read back like this, and leave out the expect clause" (reading it back is refused today, see R2/G1 step 3):
+   route, initial altitude, frequency and squawk. Expect `readback correct`. Then MANDATORY (this is now the only gate for the Phase 3 deletion of `last_clearance` and `log`, since G1 has no first officer):
+   `First officer, what was our clearance`, then `First officer, what did they say`: no `tx`, an `interphone` row and crew speech (the crew's reads of `last_clearance` and `log`).
 3. PUSHBACK. Tech lead: "Tune Ground." User: `<GND>, Argentina one two three, at <stand>, request pushback`. Expect `push and start approved` and, with `gsx.enabled`, a `cmd` for
    `gsx.start_pushback`. Tech lead: "Parking brake off now" (the crew watches that brake release, `crew.py:835`) and tells him what the pushback needs from him (UNVERIFIED, decided before the flight).
    Expect cabin `ui` items: the doors, the pushback checklist (8 s later) and the captain's welcome (26 s later).
@@ -1053,27 +992,35 @@ Steps (the tech lead speaks first; every call is by push to talk and is recorded
 6. TAKEOFF. The tech lead says when to line up, when to set thrust, when to release the brake, at what speed to rotate, when to raise the gear and set the configuration (all read
    from the aircraft's own data, UNVERIFIED for the type). Expect the first officer's callouts as `ui` crew items ("Eighty knots.", "V one.", "Positive rate." are the texts in
    `crew_lines.py:2207-2212`; observe, assert only that some callouts appear). Expect the tower's unprompted `contact Departure <f>` after about 700 ft AGL (`HANDOFF_ABOVE_AGL_FT` `engine.py:5392`).
-7. DEPARTURE. Tech lead: "Read back, tune it, and say: passing <altitude>, climbing <altitude>" (the altitude from the instrument; above 3000 ft it is said as a flight level). Expect radar contact
-   and a step climb to a level of 17000 ft or lower (the default cruise level, appearance 2: it changes the step, the words never say FL330). The tech lead decides what the aeroplane does with it: the flight is
-   17 nm and never gets near the level; what ATC says is what is recorded.
-8. VECTORS AND ILS. Tech lead: "Say: request vectors ILS runway <rwy>" (parsed as `request_vectors`, section 2.1), and says when to start down and what to select, in what order. Expect the expect-approach, vectors
-   or a descent, the approach clearance, the handoff to Tower, then `cleared to land` within 10 nm (`LANDING_CLEARANCE_NM` `arrival.py:191`); in so short a flight several of these come close together, so the tech lead
-   has him read each back as it comes. Whether the autopilot flies the approach is decided before the flight (UNVERIFIED). Expect crew `ui` items: the cabin-ready exchange, the approach checklist, the
-   one-thousand and five-hundred callouts, and a minimums callout if it applies.
-9. LANDING. The tech lead says when to configure, the speeds, when to flare, when to brake (the aircraft's own data, UNVERIFIED). Expect the touchdown callout (airliner only), later "landed", and applause if gentle.
+7. DEPARTURE AND CLIMB. Tech lead: "Read back, tune it, and say: passing <altitude>, climbing <altitude>" (the altitude from the instrument; above 3000 ft it is said as a flight level). Expect radar contact
+   and the step climbs the plan and the controller give. The tech lead flies the climb to the plan's level (the aircraft's own procedure, UNVERIFIED for the type) and has him read each instruction back. Expect the
+   handoff to the centre (`_centre_hands_on` `engine.py:5766`).
+8. EN ROUTE AND DESCENT (old W3 steps 1 to 3, at jet speed: 90 nm is about 20 minutes, no 4x needed). Tech lead: "Tune the centre. Say: flight level <the plan's level>." Expect `radar contact`. At 55 nm or more from the
+   destination, and at least 15 minutes of flying before the top of descent, he says: `<CS>, request descent`. Expect `expect lower in N minutes` (`DESCENT_ASK_MIN 15`, `controller.py:4766`); closer than that you get the descent
+   itself: also acceptable, note which. He does not ask again. Expect the unprompted first descent (`descend via the <STAR>` / a crossing restriction / a level, with QNH, `ifr_descent`); he reads it back and the tech lead
+   tells him how to fly it.
+9. SPEED, HOLD AND ILS (old W3 steps 4 to 6, and old A1 step 8). After the handoff to Approach (`contact <APP>`): `<CS>, request speed two one zero`. Expect `no speed restrictions` (no traffic, nothing given before,
+   `controller.py:4791-4794`). Optional, and now reachable with an airliner: `<CS>, request speed three one zero` below 10,000 ft. Expect `unable, above 250 knots below 10,000 feet` (`controller.py:4777-4780`); observe the
+   wording. About 30 to 60 nm out: `<CS>, request holding`. Expect a hold over the STAR's or route's last fix (`hold clearance`: fix, side, legs, EFC); he reads back the altitude. He does NOT fly the racetrack: the tech lead
+   tells him what to do with the aeroplane for 2 minutes (UNVERIFIED how; the engine sees only the position and `hold_requested`; the hold stays). Then `<CS>, request ILS runway <rwy>` (ends the requested hold,
+   `controller.py:4432-4435`). Expect `cleared to leave the hold, proceed direct <fix>` and then the usual expect-approach, vectors or descent, the approach clearance, the handoff to Tower, then `cleared to land` within 10 nm
+   (`LANDING_CLEARANCE_NM` `arrival.py:191`); the tech lead has him read each back as it comes and says when to start down and what to select (UNVERIFIED for the type). Whether the autopilot flies the approach is decided
+   before the flight. Expect crew `ui` items: the cabin-ready exchange, the approach checklist, the one-thousand and five-hundred callouts, and a minimums callout if it applies.
+10. LANDING. The tech lead says when to configure, the speeds, when to flare, when to brake (the aircraft's own data, UNVERIFIED). Expect the touchdown callout (airliner only), later "landed", and applause if gentle.
    The Tower hands to Ground (`_tower_hands_on` `engine.py:5454`).
-10. TAXI-IN AND PARKING. User: `<GND>, Argentina one two three, runway vacated, request taxi to parking`. Expect an inbound taxi to an AIRLINE STAND (`controller.py:2130`, `ground.py:448-494`;
+11. TAXI-IN AND PARKING. User: `<GND>, Argentina one two three, runway vacated, request taxi to parking`. Expect an inbound taxi to an AIRLINE STAND (`controller.py:2130`, `ground.py:448-494`;
     `decision taxi_route inbound true`); what it says if SABE has none is observed, not asserted. The tech lead guides the taxi, the parking brake and the shut-down (UNVERIFIED how). Expect `taxi_in`, then `parked` and `disembark` cues
     once the brake is on and the engines are off. Stop the recorder after the `disembark` cue or after 90 seconds, whichever comes first.
 
-About 35 to 40 minutes (the author's estimate: about 8 for steps 1 and 2, 10 for 3 to 5, 12 for 6 to 9, 8 for 10).
+About 60 to 70 minutes (the author's estimate: about 8 for steps 1 and 2, 10 for 3 to 5, 12 for 6 and 7, 20 to 25 for 8 and 9, 10 for 10 and 11; it was 35 to 40 before the old W3 arrival was added).
 
 Verify (0.4), besides V0:
 1. Header: `flight.profile` airliner, `flight.cruise_altitude_ft` absent or 0, `immersion` enabled, copilot and cabin true, `gsx` as decided; `announcements.txt` present.
-2. The default cruise level. The `ifr_clearance` instruction text contains the level three three zero (spoken "three three zero", written 330 or FL330) and "minutes after departure";
-   `decision clearance` has `minutes_from rate`; the instruction's `values` hold the altitude and the squawk and no 33000 (the expect clause is not a readback item). List every other `tx`
-   that contains that level: none is expected; each one found is a finding, read against `controller.py:4211-4222`. The departure `decision climb event check_in` has `step_ft` at or below 17000.
-   The aeroplane never goes above the level it was given (the flight is 17 nm).
+2. The plan and the route arrival (the default cruise level is NOT checked any more: a filed plan's level overrides it, `engine.py:937-938`). The header has `flight.cruise_altitude_ft` from the plan
+   and `flight.destination` of the chosen field; the `ifr_clearance` instruction carries the planned level in its "expect flight level" clause when it is above the initial altitude; `decision route event loaded`
+   and `leg` rows; `decision request asked descent answer expect lower|the descent now`; `decision star ...` once; `decision request asked speed answer no restriction` for the speed inside 250 kt; the
+   `decision hold event given reason requested` and `left`; instructions `hold`, `direct` and the approach clearance in that order (if the hold says `no fix`, the plan had no STAR or route fix 15 to 60 nm out: change the
+   plan and re-fly). The `unable, above 250 kt below 10,000 ft` answer is observed if the optional request was made (`controller.py:4777-4780`).
 3. The crew, from the `ui` items the harness records from `Engine.emit` (`engine_hooks.py:348-351`: fields `ev`, `text`, `speaker`): `ev == "crew"` items exist in these windows, in order: boarding (engines running, before the first
    brake release); doors and pushback (after the brake release); taxi and safety briefing (above 5 kt); cabin secure (holding short); takeoff callouts; approach (cabin ready, approach checklist, 1000 and 500);
    touchdown and landed; taxi-in; parked and disembark. A missing one is first looked up in the crew log (`CREW.write`, `crew.py:1505-1510`) for its refusal reason before it is called a failure.
@@ -1099,14 +1046,13 @@ Legend: `X` the scenario's purpose, `o` incidental but real. Blank means not cov
 | G3 | | | | X | X | o | | | | |
 | G4 | | | | X | o | | | | | |
 | G5 (deferred) | | | | | | | | | X | |
-| W1 | | | | | | | | | | |
 | W2 | | | | | | X (if held) | | | | o |
 | W3 | X | X | X | X (tower) | | | o | | | |
 | W4 | X | o | X | X | | o | | | | X |
 | W5 | | | | o | | | | X | | |
 | W6 | | | | | | | X | | | |
 | W7 | X | | X | X | | | | | | |
-| A1 | o | | X | X (tower) | o | o (check-in step only) | | | | |
+| A1 (+W3) | X | X | X | X (tower) | o | o (check-in step only) | o | | | |
 
 ### 5.2 Brain sub-machines (4.5)
 
@@ -1117,32 +1063,30 @@ Legend: `X` the scenario's purpose, `o` incidental but real. Blank means not cov
 | G3 | o | X | o | o | | X | X | X | | | | |
 | G4 | o | X | o | | | o | X | X | | | | |
 | G5 (deferred) | o | X | | | | o | o | | | | | |
-| W1 | X | o | X | o | X | X | | | | | | |
 | W2 | X | o | o | o | | o | X | | | | X | X |
 | W3 | o | o | o | X | | | X | | X | X | | |
 | W4 | o | o | o | | | | X | | X | | | X |
 | W5 | o | o | | | | X | X | X | | | | |
 | W6 | o | o | o | X | X | | | | | X | | |
 | W7 | o | X | o | o | | | X | | X | | | |
-| A1 | o | X | X | X | X | X | X | | X | | | |
+| A1 (+W3) | o | X | X | X | X | X | X | | X | X | | |
 
 ### 5.3 Hotspots H1 to H10 and strategies
 
 | | H1 cycle | H2 traffic pull | H3 shared writers | H4 open exchange | H5 completion | H6 absent data | H7 clock | H8 exceptions | H9 wiring/toggles | H10 `state` |
 |---|---|---|---|---|---|---|---|---|---|---|
-| G1 | | | X (engine 10) | | o | o | o | | o | o |
+| G1 | | | X (engine 10) | | X (readback clocks) | o | X (readback clocks) | | o | o |
 | G2 | o | | X (arrival 5, engine) | | o | o | o | | o | o |
 | G3 | | | X | | | | X | | o | o |
 | G4 | o | | X (go_around) | | | | o | | o | o |
 | G5 (deferred) | | | X (afis 5) | | | | o | | o | o |
-| W1 | | | o | | X | X | X | | o | o |
 | W2 | | X | | X | o | | o | | X (traffic at init) | o |
 | W3 | X | o | o | | | o | X (`time.time()`) | | o | o |
 | W4 | X | X | o | | | | | | o | o |
 | W5 | | | X (watch writes) | | | | o | | o | o |
 | W6 | | | X (`RouteWatch`) | | | | | | o | o |
 | W7 | o | | | | | X | | | o | o |
-| A1 | o | | X (engine 10, arrival 5) | | o | o | o | | o | o |
+| A1 (+W3) | X | | X (engine 10, arrival 5) | | o | o | X (`time.time()` in the hold) | | o | o |
 
 ### 5.4 Code paths that depend on the aircraft profile, and who covers them
 
@@ -1150,27 +1094,27 @@ Read in the code (the `file:line` are in section 0, decision 10, and in A1). `A1
 
 | Path | Airliner branch | GA branch | Covered by | Not covered |
 |---|---|---|---|---|
-| Default cruise level (`controller.py:4662-4671`) | 33000 | 9000 | A1 (33000, in the clearance); W1 (GA 9000, if above the initial altitude) | 35000 for a heavy or super |
+| Default cruise level (`controller.py:4662-4671`) | 33000 | 9000 | No recording: A1 files a plan (a plan's level overrides the default, `engine.py:937-938`; the old W3 arrival needs the plan), every C172 recording has a plan or a configured level | Both defaults, and 35000 for a heavy or super |
 | Wake suffix on the callsign, by type not by profile (`phraseology.py:132-139`, `engine.py:1711`) | "heavy", "super" | none for a C172 | A1 shows the medium case (no suffix) | heavy and super suffix |
 | Approach lines (`approaches.py:255-357`) | LNAV/VNAV, LNAV; RNP AR; category C | LPV, LP, LNAV/VNAV, LNAV; category A | A1 and the GA arrivals run the path with an ILS request | the RNAV line choice, LPV, RNP AR; a visual or RNAV approach for either profile |
 | Arrival stand (`controller.py:2130`, `ground.py:448-494`) | airline stand | light ramp first | A1 (airline stand); G2 (GA stand) | an airliner at a field with no airline stand (A1 observes it, UNVERIFIED) |
 | Callsign form (`engine.py:1627-1633`) | airline form | registration; explicit callsign wins | A1 (`ARG123`); every C172 scenario (a registration) | a company callsign on a business jet |
 | Wake caution (`controller.py:3016`, `trafficinfo.py:205`) | never given to an airliner | given to a GA flight behind an airliner | A1 shows the airliner side (none); W4 only by chance if an invented or AI airliner is ahead | the GA caution as a designed case |
-| Cabin crew, applause, boarding music (`crew.py:713,1108,1508`, `profile.py:83`) | yes | refused ("flight.profile") | A1; G1 shows the refusal side | none |
+| Cabin crew, applause, boarding music (`crew.py:713,1108,1508`, `profile.py:83`) | yes | refused ("flight.profile") | A1 | the refusal side (G1 has the crew off now) |
 | Touchdown callouts (`crew.py:750-752`) | airliner class only | no | A1 | turboprop and business jet classes |
-| First officer (`crew.py:722-723`) | by `immersion.copilot` only | same | G1 and A1 | none |
-| Speed restrictions 210/160 kt (`arrival.py:136-137,873-916`) | given | given (no test of profile or type) | W4 (a C172 is told 210 kt: a finding) | a speed fitted to the aircraft |
+| First officer (`crew.py:722-723`) | by `immersion.copilot` only | same | A1 (G1 no longer has one) | the C172 first-officer cues |
+| Speed restrictions 210/160 kt (`arrival.py:136-137,873-916`) | given | given (no test of profile or type) | A1 (the airliner can fly them; a speed request only, nothing is given without traffic); W4 later (a C172 would be told 210 kt: a finding) | a speed fitted to the aircraft |
 
 Plan items other than H1 to H10, and who protects them:
 
 * DECOUPLE of ArrivalWatch (all four clusters): G2, W3, W4, W7 (descent, vectors, hold, approach), G2, W3, W4, W7, A1 (approach
   clearance), G3, G4 (circuit), G2/W3/W4/W7/A1 (tower). All of them except A1 with a C172.
-* BRIDGE audio (`SayCompleted`): W1, and A1 for the crew's PA (HI-22). BRIDGE airport-data (`LayoutLoaded`, `AirportDataArrived`): W1, W7. BRIDGE weather: W5. BRIDGE
+* BRIDGE audio (`SayCompleted`): G1 (the readback clocks, real playback), and A1 for the crew's PA (HI-22). BRIDGE airport-data (`LayoutLoaded`, `AirportDataArrived`): G1 (layout present), W7 (approach data). BRIDGE weather: W5. BRIDGE
   traffic: W2, W4. BRIDGE sim-state: all.
-* MOVE of `Instruction`/readback: W1. MOVE of `Phase`, `station_key`: all.
-* PARALLEL config bag: G1 (`apply_flight_plan`), W3, W6 (route, plan fixes). PARALLEL clock: W1, W3, G3. PARALLEL traffic on/off: W2 (only
+* MOVE of `Instruction`/readback: G1. MOVE of `Phase`, `station_key`: all.
+* PARALLEL config bag: G1 (`apply_flight_plan`), W3, W6 (route, plan fixes). PARALLEL clock: G1, W3, G3. PARALLEL traffic on/off: W2 (only
   "on at start", see section 6).
-* DELETE (Phase 3 dead fields): G1 gates `last_clearance` and `log` (first officer, interphone), and A1 gates them again with the full crew on; every scenario gates `contacted`, `ifr_setting` (see discrepancies).
+* DELETE (Phase 3 dead fields): A1 gates `last_clearance` and `log` (interphone, first officer, step 2; G1 no longer has the crew); every scenario gates `contacted`, `ifr_setting` (see discrepancies).
 * REWRITE sub-machines: see 5.2.
 
 ---
@@ -1188,7 +1132,7 @@ Plan items other than H1 to H10, and who protects them:
 4. Panel buttons that are not entry points: `spawn_on_runway`, the traffic debug triggers, `use_gsx_vehicles` (`engine.py:2178,2213-2232,2200`).
    Their effect is lost on replay. Avoid them.
 5. H8 (exceptions as control flow: `_layout_for`, `_ground_traffic`, `_safely_plan`): you cannot make a layout raise in MSFS. Only the
-   "absent" half of H6 is covered (W1).
+   "absent" half of H6 is covered only for approach data (W7); the taxi layout's absent case went with W1 (removed 2026-12-06).
 6. Route loaded from a `.pln` or a typed route string: `load_route_text` creates `SimFixes` live (`engine.py:1803-1807`), an unrecorded
    boundary, so replay cannot reproduce fix resolution. Use SimBrief (`apply_flight_plan` carries the whole plan in its recorded arguments).
    SimBrief `load_on_start` runs `fetch()` on a worker (`engine.py:910-926`) which replay would run against the real network: do not use it.
@@ -1198,25 +1142,25 @@ Plan items other than H1 to H10, and who protects them:
 7. Languages other than English (whether SAEZ/SABE controllers speak English is open), bilingual fields, CTAF-only fields, ATIS-only fields, AFIS (G5 deferred), oceanic HF, centre-to-centre handoffs, VRP-based joins (the
    hand-kept data has points only at LFPN/LFQQ, in France; VRP codes of the FAA region are not spoken, `controller.py:3268`; the SAEZ/SABE region branch is observed, not asserted), night Special VFR, helicopters,
    first officer radio readbacks (`immersion.radio_readbacks`, `engine.py:5297-5342`; a cheap variant of G1 if you want it), the `taxi_rest` cut
-   route (only if you taxi to the split in W1 step 6).
+   route (the old W1 step 6, dropped).
 8. The panel's own projection of the session (`web/server.py`, 52 reads): not in any recording. The `ui` events of the recording show text only.
 9. State outside the recording that changes what the engine does: `<data root>/airports/*.json` (the runway cache, loaded by `Engine.start`,
    `engine.py:3769-3774`, which replay never calls), and `nav.sqlite` (rewritten by `replace_airport`, `docs/REPLAY_FORMAT.md:109-111`).
    The guide has the clean-start steps; replay stability (V0.3) is the safety net.
 10. Invented traffic replay determinism and timing control are unproven (see sections 1 and W2/W4). The seed-search method adds an untested risk:
     how often a replay diverges when `traffic.seed` is changed.
-11. Spoken input path (`stt`): now the default for every scenario but W1, and the harness has not run it on Windows (`docs/REPLAY_FORMAT.md:149-179`).
+11. Spoken input path (`stt`): now the default for every recording, and the harness has not run it on Windows (`docs/REPLAY_FORMAT.md:149-179`).
     The recording keeps the recognised text, not the audio (`engine_hooks.py:1884`), so a recogniser mistake is frozen into the golden; replay itself
     does not exercise the recogniser.
 12. Profile and aircraft-type paths no scenario reaches (all scenarios but A1 are a C172; A1 is one medium airliner; section 5.4):
-    * the 35000 ft default cruise level and the "heavy" or "super" wake suffix on the callsign (`controller.py:4668`, `phraseology.py:132-139`): they need a heavy
+    * the default cruise level for a medium airliner (33000: no recording files no plan any more, since A1 carries the old W3 plan), the 35000 ft default and the "heavy" or "super" wake suffix on the callsign (`controller.py:4668`, `phraseology.py:132-139`): they need a heavy
       or super type (A388, B744...), and A1 is medium by decision;
     * a turboprop or business-jet class (touchdown callouts are refused for it, `crew.py:750-752`; the approach lines and the speeds differ by class, UNVERIFIED);
     * the RNP AR approach choice, LPV and the other approach lines (`approaches.py:255-357`): every scenario asks for an ILS, which does not depend on the lines, and
       nothing in the nav data is known to carry an RNP AR procedure for SAEZ or SABE (UNVERIFIED);
     * the wake caution as a designed case (`controller.py:3016`, `trafficinfo.py:205`): given to a light aeroplane behind an airliner, it needs an airliner
       ahead on the final, which only W4's invented or AI traffic could produce, by chance (the invented traffic's types are not known here);
-    * the answer "unable, above 250 kt below 10,000 ft" (`controller.py:4777-4780`): W3 now asks a C172 speed and gets "no speed restrictions"; the branch needs a request above 250 kt;
+    * the answer "unable, above 250 kt below 10,000 ft" (`controller.py:4777-4780`): A1 (with the old W3 arrival) asks for 310 kt below 10,000 ft as an optional step, so the branch is observed there once flown (UNVERIFIED until then);
     * an airliner at an airline stand when the field's layout has none (observed in A1, UNVERIFIED), and a company callsign on a business jet (`engine.py:1627-1633`);
     * the crew with the harness's fake synthesiser (HI-22), the announcement library on another machine (HI-23): A1 records the library and compares replays,
       it does not remove the gap.
@@ -1266,7 +1210,7 @@ def at_the_ramp(d, callsign="DAL123", com1=121.8):
     d.e.refresh_state(); d.e.begin_session(); d.tick(4)
 ```
 
-S-RB (cheap twin of W1, RAN; exercises `session.py:68-80,137-160`, `controller.py:945-1147`):
+S-RB (cheap twin of the old W1, now G1's readback cases, RAN; exercises `session.py:68-80,137-160`, `controller.py:945-1147`):
 
 ```python
 def script(d):
@@ -1327,7 +1271,7 @@ Which weak spots a synthetic script covers more cheaply or more exactly than a r
 | Weak spot | Synthetic | Note |
 |---|---|---|
 | H4 open exchange, first call missed (both outcomes), emergency never deferred | S-OPEN | exact timing and callsign control; a recording (W2) is still needed for the real injector's exchange shape |
-| H5 readback clocks, narrowing, reissue | S-RB | the virtual clock gives exact seconds; W1 adds real playback timing |
+| H5 readback clocks, narrowing, reissue | S-RB | the virtual clock gives exact seconds; G1 adds real playback timing |
 | H6 data absent | S-ARR (approach data), the fixture's `taxi_route source invented` | the "present" half needs the real simulator |
 | H9 traffic disabled mid-flight | S-TOGGLE | the only way; not replayable |
 | H1/H2 traffic ahead | stub `brain.sim_traffic` / `brain.traffic` (not run) | W4 is opportunistic; a stub is exact |

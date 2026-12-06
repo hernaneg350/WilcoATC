@@ -1,7 +1,7 @@
 # Recording guide (Phase 0.3): how to record the 12 active scenarios on Windows
 
 For the user, with Windows, MSFS 2024 and real SimConnect. The scenarios are in `SCENARIOS.md`
-(IDs G1 to G4, W1 to W7, A1; G5 is DEFERRED, no suitable airport, user to decide later). One recording per scenario. Each recording becomes a regression golden
+(the recordings are R1 to R6, made of the segments G1 to G4, W3, W5 to W7 and A1: `SCENARIOS.md` section 1a; W1 was removed; G5 is DEFERRED, no suitable airport, user to decide later; W2 and W4 wait for the seed-search script). One recording per R. Each recording becomes a regression golden
 after the Phase 0.4 verifier has checked it.
 
 Honesty first. Every command in this file was read against `wilcoatc/replay/cli.py`,
@@ -15,7 +15,7 @@ verify something it says UNVERIFIED. If a step fails, stop and tell me the exact
 * Airports: SAEZ (Ezeiza) and SABE (Aeroparque), flight normally SAEZ -> SABE. Both have GND, TWR and a tunable ATIS (user-confirmed).
   Their nav data (frequencies, SIDs, STARs, ILS) is UNVERIFIED: run `python -m wilcoatc freq SAEZ` and `freq SABE` first. Also confirm the
   controller speaks English, and SAEZ's runway numbers (believed 11/29 and 17/35). Leave `flight.region` on auto.
-* Input: MIC (push to talk) in every scenario except W1 (typed, exact readback timing). The recording keeps the recognised text as an `stt`
+* Input: MIC (push to talk) in every recording. The recording keeps the recognised text as an `stt`
   item, not the audio (`engine_hooks.py:1884` passes `audio=None`); replay uses the recorded transcript.
 * ADS-B off, VATSIM off, LLM off, in every scenario.
 * Routes: SimBrief from the panel AFTER start-up (recorded path `load_flight_plan`). A `.pln` and SimBrief `load_on_start` are now replay-safe too (HI-01, HI-15, harness commits after `b340362`), but keep to the panel button unless a scenario says otherwise.
@@ -23,7 +23,7 @@ verify something it says UNVERIFIED. If a step fails, stop and tell me the exact
 * Aircraft: every scenario except A1 is the MSFS Cessna 172 (IFR-capable) with `flight.profile: general_aviation` and an explicit `flight.callsign`
   (the registration you will say; `N172SP` in the blocks below is a placeholder until it is confirmed, and W2's is chosen by a hash, section 6). A1 is a medium
   airliner with `flight.profile: airliner`, no SimBrief plan and no filed cruise level. Levels are the controller's (the user flies FL040 or FL045).
-  A SimBrief plan for a C172 (G1, W3, W6) is an open pre-flight item: the user has not confirmed his SimBrief has a C172 profile.
+  A SimBrief plan for a C172 (G1, W6) and an airliner plan with a STAR (A1) are pre-flight items: the user has a C172 plan (2026-12-06); what it gives (SID, step climb) is still to be seen.
 
 Scenario 0 (setup, `SCENARIOS.md` section 2.5) is done first, step by step with the tech lead. It covers sections 1, 2 and 5 below, and it
 fixes the launch mode for all recordings.
@@ -77,7 +77,7 @@ Do these in order. The reasons are in the right column.
 | 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Change nothing in the panel's Settings during the run (loading the flight plan is fine). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
 | 6 | S0b: leave `PYTHONHASHSEED` unset; the launcher pins `PYTHONHASHSEED=0` itself by running a child process on Windows (`replay/cli.py:75`, `_reexec_if_needed`, HI-25), and S0b is the first test of that on Windows. The header must say `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Every other scenario: until S0b has shown the launcher works, set it first (PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`), which skips the child process. | Pins set ordering. If the launcher misbehaves in S0b, set the variable and record again; it is logged as a harness issue. |
 | 7 | Launch with the command in section 5. | |
-| 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
+| 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1). Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
 | 9 | Stop cleanly: console `/quit`; panel modes: Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. If nobody can reach the keyboard: `python -m wilcoatc.replay stop <file>` from another terminal (it creates `<file>.stop`; the recorder closes the file), or close the console window (Windows: UNVERIFIED). `validate` prints `closed by: <how>`; a footer without it was not written by the recorder and is not a clean stop. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2; `finalize` can close it into a new file, marked `closed_by: finalize`) |
 | 10 | Validate (section 7). Keep the terminal output as `recordings\<ID>\console.txt`. | |
 
@@ -117,10 +117,10 @@ Per scenario (add to the base; `<...>` you fill in):
 # traffic: {seed: 12345}      # was 0 (random each run)
 # flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}      # were LVSKY, false, airliner
 
-# G1 (C172; also set up SimBrief from the panel button after the recorder starts; first officer on, no cabin crew, no pushback)
-immersion: {enabled: true, copilot: true, cabin: false, confirmations: true, interphone: true, radio_readbacks: false}
+# G1 = R2 (C172; set up SimBrief from the panel button after the recorder starts; no first officer, no cabin crew, no pushback; no ATIS, no Delivery at SAEZ)
+immersion: {enabled: false}
 gsx: {enabled: false}
-flight: {callsign: N172SP, ifr: true, profile: general_aviation}      # the cruise level comes from the plan
+flight: {callsign: LVSKY, ifr: true, profile: general_aviation}      # the cruise level comes from the plan
 
 # G2 (C172, SABE, or SAEZ; start in the air about 25 nm out, FL060)
 flight: {callsign: N172SP, destination: SABE, ifr: true, profile: general_aviation, cruise_altitude_ft: 6000}
@@ -130,9 +130,6 @@ flight: {callsign: N172SP, aircraft_type: C172, departure: SAEZ, ifr: false, pro
 
 # G5: DEFERRED, no suitable airport; user to decide later
 flight: {callsign: <GA callsign>, aircraft_type: C172, departure: <AFIS ICAO>, ifr: false, profile: general_aviation}
-
-# W1 (C172, no cruise level filed)
-flight: {callsign: N172SP, ifr: true, profile: general_aviation}
 
 # W2 at SAEZ (callsign from section 6; seed from the seed search, section 6a; any integer for the base flight)
 traffic:
@@ -146,7 +143,7 @@ traffic:
 immersion: {enabled: false, controller: {congestion: true}}
 flight: {callsign: <callsign from the helper>, ifr: true, profile: general_aviation}      # C172
 
-# W3, W6 (C172; destination and cruise level come from the SimBrief plan for a C172, an open pre-flight item)
+# W6 (C172; destination and cruise level come from the SimBrief plan for a C172, an open pre-flight item; W3 is inside A1)
 flight: {callsign: N172SP, ifr: true, profile: general_aviation}
 
 # W4 at SABE (or SAEZ), invented traffic, seed from the seed search (section 6a)
@@ -159,10 +156,10 @@ flight: {callsign: N172SP, aircraft_type: C172, departure: SAEZ, ifr: false, pro
 # W7 at SABE (C172, start about 12 nm out)
 flight: {callsign: N172SP, destination: SABE, ifr: true, profile: general_aviation}
 
-# A1 SAEZ -> SABE (medium airliner, live guided flight with the tech lead; NO SimBrief plan, NO cruise_altitude_ft)
+# A1 + W3 = R6, SAEZ -> a field 90+ nm away (medium airliner, live guided flight with the tech lead; the airliner SimBrief plan is loaded from the panel after start-up; no cruise_altitude_ft in the file, the plan sets it)
 immersion: {enabled: true, copilot: true, cabin: true, confirmations: true, interphone: true, radio_readbacks: false}
 gsx: {enabled: true}               # decided before the flight (SCENARIOS.md A1): the engine calls the pushback; UNVERIFIED in MSFS 2024
-flight: {callsign: ARG123, departure: SAEZ, destination: SABE, ifr: true, profile: airliner}
+flight: {callsign: ARG123, ifr: true, profile: airliner}      # departure, destination and level come from the plan
 ```
 
 Notes: the aircraft type follows the simulator, not the file (`engine.py:1635-1654`); the callsign in the file wins
@@ -192,12 +189,12 @@ Launch it from your own terminal. Stop with ONE Ctrl+C and wait for `recorded ->
   `gui --no-browser` (serves the panel on http://127.0.0.1:8787, the default host and port; open it in a browser),
   `app` (own window, the default when nothing is given).
 * Which mode for which scenario:
-  * `console`: G2, G3, G4, W1, W2, W4, W5, W7, and A1 (no SimBrief; the ATIS is `/atis`; whether the panel shows the crew lines is not needed, the recording has them as `ui` items). W1 is typed at the `> ` prompt (`cli.py:1494-1505`); the others (A1 included, with the tech lead beside the user) are spoken with push to talk
+  * `console` (fallback only: Scenario 0 decided `gui` for every recording): G2, G3, G4, W2, W4, W5, W7, and A1 (no SimBrief; the ATIS is `/atis`; whether the panel shows the crew lines is not needed, the recording has them as `ui` items). all of them (A1 included, with the tech lead beside the user) are spoken with push to talk
     (console mode calls `engine.start` (`cli.py:1466`), which starts push to talk from `config.ptt.mode` (`engine.py:1185,1206`), so it should take it; not run on Windows, so UNVERIFIED there. Set `ptt.mode` and the key or joystick button in each config. If it does not work, use `gui --no-browser` and the panel's microphone for them
     and tell me). Tune COM1 in the
     aircraft, not with `/tune` (the simulator owns COM1, `cli.py:1525-1537`). `/atis` plays the ATIS (`cli.py:1539-1545`).
     `/where` shows phase and the owed readback, handy for checking (`cli.py:1556-1557`).
-  * `gui --no-browser`: G1, W3, W6 (they need the panel's SimBrief button to load the plan, `web/server.py:987-996`; the typed text box
+  * `gui --no-browser`: G1, W6, A1 (they need the panel's SimBrief button to load the plan, `web/server.py:987-996`; the typed text box
     is `POST /api/say`, `web/server.py:911-919`). I did not exercise `gui` or `app` under the recorder.
 * The panel's SimBrief button calls `Engine.load_flight_plan` (now a recorded entry point; the fetch's answer, the plan or the error, is a
   recorded `feed simbrief/fetch`), so replay does not need the network (`engine.py:882-895`). A `.pln` route is replay-safe since HI-01
@@ -207,14 +204,13 @@ Launch it from your own terminal. Stop with ONE Ctrl+C and wait for `recorded ->
 
 ### 5.1 How to give a call
 
-Default: push to talk (MIC), in every scenario except W1. Speak naturally, one transmission per press, the callsign you configured, the
+Default: push to talk (MIC), in every recording. Speak naturally, one transmission per press, the callsign you configured, the
 controller's name first. The phrases in `SCENARIOS.md` section 2.1 are what the parser understands, not a script: the verifier checks the
 parsed intent, not the exact words. Each call produces an `stt` item (the recognised text; no audio is stored, `engine_hooks.py:1884`), and
 replay uses that transcript. Anything the controller says that you did not expect is welcome: it is the reason MIC is the default. If the
 recogniser mishears a call, leave it in the recording and note it; do not retype it.
 
-W1 only: typed, one transmission per line (`pilot_text`, confidence 1.0, `engine.py:2880-2938`), because the checks are clocks in seconds and a
-typed line can be pre-typed and sent on the second. Pre-type W1 step 1 (paste the line, wait, press Enter). For W2 and W7 know the call by
+No recording is typed now (W1 was removed). For W2 and for W7 (inside R3) know the call by
 heart and keep the push-to-talk key ready.
 
 ## 6a. W2 and W4: seed search (replaces "attempt up to N times")
@@ -271,7 +267,7 @@ python -m wilcoatc.replay inspect  recordings\G3\G3.wreplay      # VERIFIED: cou
 Check for yourself that the recording contains no panel traffic button, no `.pln` and no SimBrief on start (none of them is recorded; their
 absence is a matter of how you flew). Expect plenty of `in feed` items (the synthetic 2-minute run has 3,231 of 3,548), `in state`, `in unit_begin` (`tick`, `handle_text`,
 entry points and `worker:...`), `out tx`, `out radio_log`, `out ui`, and, with a real simulator, `raw_out`/`raw_in` evidence items.
-There must be at least one `in stt` per call you spoke (one `in pilot_text` per call only in W1), and the `stt` text must say what the
+There must be at least one `in stt` per call you spoke, and the `stt` text must say what the
 scenario's intent says (the verifier compares it with the `pilot` row's `intent`; the exact words do not matter). File size: the synthetic run is 0.55 MB for 87 units; a real 12-minute
 session will be tens of MB (UNVERIFIED).
 
@@ -334,9 +330,8 @@ A1 is the first recording with the crew on for a whole flight; the crew now runs
 
 ## 8. Order, time and what to send me
 
-Order: Scenario 0 first (its smoke recording is the first test of the harness on real SimConnect), then the list order G1, G2, G3, G4, W1, W3,
-W5, W6, W7, then A1, and W2 and W4 last because they wait for the seed-search script (G5 deferred). A1 comes after W7 and before W2 and W4: it needs the tech lead present for the whole
-flight (about 35 to 40 minutes), a decided set of MSFS options (SCENARIOS.md, A1), and it is the test of the crew under the harness, so a failure there should not be found after W2 and W4 are done. The user picks the next one at each stop; this is only
+Order: Scenario 0 first (its smoke recording is the first test of the harness on real SimConnect), then the recordings in the order R2 (G1), R1 (G3 and G4), R3 (W7 and G2), R4 (W5), R5 (W6), then R6 (A1 and W3), and W2 and W4 last because they wait for the seed-search script (G5 deferred). R6 comes after R5 and before W2 and W4: it needs the tech lead present for the whole
+flight (about 60 to 70 minutes), a decided set of MSFS options (SCENARIOS.md, A1), and it is the test of the crew under the harness, so a failure there should not be found after W2 and W4 are done. The user picks the next one at each stop; this is only
 the default. (The earlier suggestion to record G3 first is dropped: Scenario 0 now carries that reason.)
 About 3.3 hours of flying (199 minutes, of which A1 is about 38, estimates) plus set-up. W2 and W4 need the seed search (section 6a) and wait for the script; I would rather get
 one clean recording than three half ones, and I will say what is missing (the verifier's checks are in `SCENARIOS.md`).
