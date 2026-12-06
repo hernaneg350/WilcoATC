@@ -111,6 +111,7 @@ ptt: {mode: keyboard, key: space}   # push to talk on SPACE (user: in daily use,
 Per scenario (add to the base; `<...>` you fill in):
 
 ```yaml
+# S0b: the whole file is `docs/scenarios/configs/S0b.yaml` (loaded with `Config.load`, values read back).
 # S0b (Scenario 0 rehearsal; SAEZ, C172; traffic ON on purpose; load the plan from the panel after start-up)
 traffic: {enabled: true, seed: 12345}    # non-zero seed; no FSLTL fleet or livery packs
 flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}

@@ -1,0 +1,14 @@
+# Scenario 0 rehearsal (S0b). Copy to recordings\S0\S0b.yaml.
+ai: {provider: none}
+network: {provider: none}
+weather: {online: false, prefer_sim: true}
+traffic:
+  enabled: true
+  seed: 12345
+  live: {enabled: false}
+gsx: {enabled: false}
+simbrief: {load_on_start: false, username: hernanfaraujo}
+immersion: {enabled: false}
+sim: {enabled: true}
+ptt: {mode: keyboard, key: space}
+flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}

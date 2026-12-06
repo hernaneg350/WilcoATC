@@ -346,3 +346,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Docs: `RECORDING_GUIDE.md` (section 1 commit, step 6, section 5 command, S0b config block) and `SCENARIOS.md` (section 0 launch mode, Scenario 0 steps 6 and 10).
 
 - Docs (user request, 2026-12-06): removed prohibitions nobody would act on (traffic debug buttons, "never through an agent", "do not pin the region"); kept the ones with a reason a user could plausibly hit (panel ATIS and briefing buttons, HI-04; config changes after start-up). Settings wording now allows loading the flight plan.
+
+- `docs/scenarios/configs/S0b.yaml` committed (2026-12-06). Until now S0b.yaml existed only as text in the conversation, not as a file. VERIFIED: `Config.load` reads traffic on seed 12345, ADS-B off, LV-SKY, general_aviation, SimBrief load_on_start false, ptt keyboard space, weather online false, immersion off. `S0.yaml` (the first recording's config) is not used by S0b.
