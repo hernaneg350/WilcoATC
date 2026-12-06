@@ -2,9 +2,12 @@
 
 In replay the only clock is :class:`VirtualClock`. It starts at the recorded
 session's wall/monotonic origin and moves only when the harness calls
-:meth:`VirtualClock.set` with an item's recorded offset. Within one delivered
-item time is frozen (known gap: intra-tick elapsed microseconds are not
-reproduced).
+:meth:`VirtualClock.set` or :meth:`VirtualClock.advance_to` with an item's
+recorded offset: at every driver item (the start of a unit) and at every
+inbound item the engine consumes inside it (HI-37), so a read of the clock
+returns the time of the last thing the engine observed, as it did live after
+a slow call. Between two observed items time is still frozen (the CPU time
+spent between them is not reproduced).
 
 How reads are intercepted. wilcoatc modules do ``import time`` and call
 ``time.monotonic()`` (no ``from time import`` anywhere), so each such module's
@@ -40,6 +43,12 @@ class VirtualClock:
             raise ValueError(f"clock cannot go backwards "
                              f"({offset} < {self.offset})")
         self.offset = max(self.offset, float(offset))
+
+    def advance_to(self, offset: float) -> None:
+        """Move forward to ``offset``; never back (an item recorded earlier
+        than the last observed one leaves the clock where it is)."""
+        if offset > self.offset:
+            self.offset = float(offset)
 
     # What the proxies call.
     def time(self) -> float:

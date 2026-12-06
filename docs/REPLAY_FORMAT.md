@@ -91,7 +91,7 @@ is causal order; otherwise overlaps are flagged and replay marks the result
 
 ## Replay
 Lockstep and single-threaded (`core.py`): inbound items delivered in seq order,
-virtual clock set to each item's `t`, answers served strictly in order; a
+virtual clock set to each driver item's `t` (the start of a unit) and moved forward to the `t` of every inbound item the engine consumes inside it (HI-37), answers served strictly in order; a
 mismatch raises `Divergence`. Outbound items are compared afterwards.
 
 ### Seam 3 and the MSFS mock (HI-34, HI-35)
@@ -235,8 +235,7 @@ NOT verified, and known gaps:
   and unit-tested but not shown to matter in a replay. The recording header's
   `hash_unpinned` is true for a normal record (only replay pins
   PYTHONHASHSEED=0); run the app with PYTHONHASHSEED=0 to record a pinned one.
-* Time inside one delivered item is frozen (no intra-tick elapsed time) and
-  timestamps are quantised to 1 microsecond; float comparison of answers uses
+* Inside a unit the clock moves only when an inbound item is consumed (HI-37), to that item's `t`; the time spent between two items is not reproduced (typically under 15 ms). Timestamps are quantised to 1 microsecond; float comparison of answers uses
   a 1e-5 tolerance (`core._close`).
 * Windows: the code uses only stdlib, `open(..., newline="\n")` and atexit; the
   `os.execve` re-exec in `cli.py` is replay-only and unverified there.

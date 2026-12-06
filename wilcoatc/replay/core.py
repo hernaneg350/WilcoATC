@@ -74,6 +74,9 @@ class Cursor:
                         if i["dir"] == "in" and i["kind"] != "raw_in"
                         and not i.get("amb")]
         self.pos = 0
+        # Called with every inbound item once it is consumed. ``run`` sets it
+        # to move the virtual clock to that item's recorded time (HI-37).
+        self.observer: Callable[[dict], None] | None = None
         # Divergences raised inside the engine. The engine has many broad
         # ``except Exception`` blocks that would swallow one, so every
         # divergence is also listed here and ``run`` re-raises the first
@@ -111,6 +114,8 @@ class Cursor:
             raise self.fail(f"expected inbound {kind!r}, recording has "
                             f"{item['kind']!r} at seq {item['seq']}", item)
         self.pos += 1
+        if self.observer is not None:
+            self.observer(item)
         return item
 
     def answer(self, kind: str, **match: Any) -> dict:
@@ -129,6 +134,8 @@ class Cursor:
                 f"{item['seq']}) has {item['kind']} "
                 f"{ {k: item.get(k) for k in match} }", item, match)
         self.pos += 1
+        if self.observer is not None:
+            self.observer(item)
         return item
 
     def peek_out(self, kind: str, o: str, m: str) -> dict | None:
@@ -173,6 +180,8 @@ def run(recording: Recording, handlers, *,
                                   hdr.get("mono_start", 0.0),
                                   hdr.get("utc_offset_s", 0))
     cursor = Cursor(recording.items)
+    if clock is not None:
+        cursor.observer = lambda item: clock.advance_to(item["t"])
     sink = io.StringIO()
     # The replay writes with the virtual clock so its own stamps are
     # reproducible too.

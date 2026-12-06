@@ -365,3 +365,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - HI-37 correction (2026-12-06): the 16.2 s in tick 406 was three slow simulator calls (sim_write 9.0 s, state 5.1 s, lvars open_bridge 1.5 s), not speech synthesis; the 22 s speech tick is the one at 659 s. Same mechanism: the replay freezes the clock inside a unit. Typical offset is the tick's own length: median 0.406 s over 951 sync calls, 947 under 1 s, 3 over 5 s.
 
 - HI-37 second cause found (2026-12-06): the mock delivers replies in the same tick as the request, live they arrive after the tick's `confirm`; an invented aircraft therefore joins and is flown one tick earlier in the replay. Experiment with replies delivered at the start of the next tick (scratch only, not in the repo): the S0b replay completes, 1,485 sync calls with equal callsign sets, 27 output blocks differ (float noise, 2 extra radio-power lines, 1 `order` decision for TAM986 at 923.6 s). Uncommitted in the working tree: the clock change (`replay/clock.py`, `replay/core.py`, `tests/test_replay_clock_follow.py`). Nothing else changed.
+
+### [HARNESS] HI-37 clock follows the consumed items (2026-12-06, cause 1 of 2)
+- User decision (2026-12-06): use the two fixes on this branch. This is the first: `VirtualClock.advance_to`, `Cursor.observer`, and `core.run` moves the clock to each consumed inbound item's `t` (`replay/clock.py`, `replay/core.py`). Tests `tests/test_replay_clock_follow.py` (5; 3 fail without the `core.py` change). Docs: `REPLAY_FORMAT.md`.
+- VERIFIED on the S0b recording (scratch scripts): `now` in the `simtraffic.sync` commands matches the recording within 15 ms (was off by up to 37 s). 186 tests OK. No legacy file touched.
+- Not verified on Windows or on a new recording.
