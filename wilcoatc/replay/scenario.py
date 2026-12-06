@@ -137,7 +137,7 @@ def script(d: Driver):
 
 
 def record(out, *, serialize: bool = True, navdb_path=None, config=None,
-           script_fn=None, prepare=None) -> Recording:
+           script_fn=None, prepare=None, seam: int = EH.SEAM) -> Recording:
     """Run the scenario under the record hooks and return the recording.
 
     ``out`` is a path or a text stream. The nav database is built from the
@@ -146,7 +146,8 @@ def record(out, *, serialize: bool = True, navdb_path=None, config=None,
     ``config``, ``script_fn`` (a function of the :class:`Driver`) and
     ``prepare`` (a function of the engine, run after it is built and
     wrapped for recording, before the script) let a test record another
-    flow with the same hooks; the defaults are the ktst scenario."""
+    flow with the same hooks; the defaults are the ktst scenario. ``seam``
+    is the recording's seam version (1: every boundary member recorded)."""
     from . import fixture
     stream = io.StringIO() if out is None else out
     tmp = Path(tempfile.mkdtemp(prefix="wilcoatc-synth-"))
@@ -162,7 +163,7 @@ def record(out, *, serialize: bool = True, navdb_path=None, config=None,
     from ..navdata.db import NavDB
     clock = C.VirtualClock(WALL_START, MONO_START, 0)
     patch = C.install(clock)
-    undo = EH.install_record(stream, serialize=serialize, seed=SEED,
+    undo = EH.install_record(stream, serialize=serialize, seed=SEED, seam=seam,
                              clock_fns=(clock.monotonic, clock.time),
                              header_extra={"utc_offset_s": 0,
                                            "scenario": "ktst-ifr-departure"})

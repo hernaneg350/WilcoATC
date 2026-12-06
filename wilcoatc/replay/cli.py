@@ -132,6 +132,10 @@ def main(argv=None) -> int:
             print(f"source: {src['kind']} (from {src['from']}); header "
                   f"(initial source): {rec.header.get('source_kind')}, "
                   f"sim_attached {rec.header.get('sim_attached')}")
+            seam = rec.header.get("seam")
+            print(f"seam: {seam}" if seam is not None else
+                  "seam: 1 (no field in the header: the original seam, "
+                  "every boundary member recorded)")
             if rec.complete:
                 by = rec.footer.get("closed_by")
                 print(f"closed by: {by}" if by else

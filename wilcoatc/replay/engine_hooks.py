@@ -119,6 +119,44 @@ BOUNDARIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "announcements": (("pick", "available", "count", "airlines"), ("forget",)),
 }
 
+#: The version of the seam a recording was made with, in its header as
+#: ``seam``. 1 (also: no field) is the original seam: every member of
+#: ``BOUNDARIES`` is a recorded answer and replay serves it. 2 (HI-32): the
+#: members of ``RUN_REAL`` are not recorded and replay runs them for real.
+#: Replay keeps the strict old behaviour for a file with no ``seam``.
+SEAM = 2
+
+#: Members that are class B in docs/SEAM_AUDIT.md (internal bookkeeping) AND
+#: provably safe to run for real in replay today: everything that fills the
+#: state they read is code that also runs in replay, or an input that is
+#: recorded. Every other class-B member stays a recorded answer; why, member
+#: by member, is in docs/SEAM_AUDIT.md "Stage 1 outcome". Only members of
+#: ``BOUNDARIES`` queries may be listed.
+#:   online.enabled: ``self.provider in PROVIDERS`` (integrations/network.py:
+#:     229); ``provider`` is assigned once, in ``__init__`` from
+#:     ``config.network.provider`` (network.py:217; no other writer in
+#:     wilcoatc/), and replay builds its engine from the recorded config.
+#:   simtraffic.has_detailed: ``_titles_at(DETAILED, ...)`` reads only
+#:     ``lod_models`` (set in ``Engine.__init__`` from config, engine.py:424)
+#:     and module tables (aitraffic.py:841-885, 613-623). ``liveries`` is
+#:     consulted but dropped on the detailed level, hence ``_ReplayLiveries.
+#:     models``.
+RUN_REAL: dict[str, tuple[str, ...]] = {
+    "online": ("enabled",),
+    "simtraffic": ("has_detailed",),
+}
+
+
+def boundaries_for(seam: int = SEAM) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """``BOUNDARIES`` as the given seam records and replays it: at seam 2 the
+    ``RUN_REAL`` members are left out (forwarded, never recorded or served)."""
+    if int(seam) < 2:
+        return BOUNDARIES
+    return {attr: (tuple(n for n in queries if n not in RUN_REAL.get(attr, ())),
+                   commands)
+            for attr, (queries, commands) in BOUNDARIES.items()}
+
+
 #: Devices whose status the engine reads (props only). ``play`` etc. are not
 #: recorded: ``speak`` already records the text, audio is out of scope.
 DEVICES: dict[str, tuple[str, ...]] = {
@@ -554,9 +592,9 @@ def run_worker(item, cursor):
 # ---------------------------------------------------------------------------
 
 
-def wrap_record_boundaries(engine, rec):
+def wrap_record_boundaries(engine, rec, seam: int = SEAM):
     swapped: dict[int, Any] = {}
-    for attr, (queries, commands) in BOUNDARIES.items():
+    for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
         if real is None:
             continue
@@ -949,6 +987,14 @@ class _ReplayLiveries:
         return decode(self._cur.answer("feed", o="fsltl", m="has_livery",
                                        args=[airline, type_code])["result"])
 
+    def models(self, operator, type_code):
+        # The table itself is not recorded. ``SimTraffic.has_detailed`` (run
+        # for real at seam 2) asks for the painted models and drops them on
+        # the detailed level (aitraffic.py:866-871); the callers that use
+        # them for a result are boundary commands or recorded queries, which
+        # replay never runs.
+        return ()
+
     def __len__(self):
         return self._n
 
@@ -1179,7 +1225,8 @@ def config_snapshot(config) -> dict:
     return encode(data)
 
 
-def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
+def make_header(engine, *, seed: int, serialize: bool, extra=None,
+                seam: int = SEAM) -> dict:
     navdb = getattr(engine, "navdb", None)
     path = getattr(navdb, "path", None)
     try:
@@ -1196,6 +1243,7 @@ def make_header(engine, *, seed: int, serialize: bool, extra=None) -> dict:
                   if path else ""},
         "user_files": user_files(),
         "seed": seed,
+        "seam": seam,
         "hash": seeding.hash_status(),
         "hash_unpinned": not seeding.hash_status()["pinned"],
         "language": list(getattr(engine, "languages", []) or []),
@@ -1235,7 +1283,7 @@ def _source_kind(source) -> str:
 
 
 def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
-                    wall=None, extra=None) -> Recorder:
+                    wall=None, extra=None, seam: int = SEAM) -> Recorder:
     """Called once the engine exists. ``out`` is a path or a text stream."""
     seed = seeding.force_seed(None, seed)
     stream = open_for_write(out) \
@@ -1247,13 +1295,14 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     if wall:
         kw["wall"] = wall
     rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,
-                                       extra=extra), serialize=serialize,
+                                       extra=extra, seam=seam),
+                   serialize=serialize,
                    flag_ambient=True, sync_flush=gz, **kw)
     H.rec = rec
     H.mode = "record"
     _recording["started"] = True
     _recording["engine"] = engine
-    wrap_record_boundaries(engine, rec)
+    wrap_record_boundaries(engine, rec, seam=seam)
     _recording["stream"] = stream if stream is not out else None
     return rec
 
@@ -1305,7 +1354,7 @@ def record_run(out, run, **install_kw) -> int:
 
 
 def install_record(out, *, serialize=True, seed=None, clock_fns=None,
-                   header_extra=None):
+                   header_extra=None, seam: int = SEAM):
     """Patch everything for recording. The recorder itself is created when the
     first Engine finishes ``__init__`` (its header needs the config).
 
@@ -1334,7 +1383,8 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
         if H.rec is None:
             mono, wall = clock_fns or (None, None)
             start_recording(self, out, serialize=serialize, seed=seed,
-                            mono=mono, wall=wall, extra=header_extra)
+                            mono=mono, wall=wall, extra=header_extra,
+                            seam=seam)
 
     H.patch(Engine, "__init__", init)
     atexit.register(close_recording)
@@ -1619,9 +1669,9 @@ def build_headless_engine(config, navdb, *, cursor=None, header=None,
     return engine
 
 
-def wrap_replay_boundaries(engine, cursor, out):
+def wrap_replay_boundaries(engine, cursor, out, seam: int = SEAM):
     swapped: dict[int, Any] = {}
-    for attr, (queries, commands) in BOUNDARIES.items():
+    for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
         if real is None:
             continue
@@ -1678,7 +1728,9 @@ class Replayer:
         engine = build_headless_engine(config, NavDB(self.navdb_path),
                                        cursor=cursor, header=hdr)
         engine.source = FakeSource(cursor, rec, hdr)
-        wrap_replay_boundaries(engine, cursor, rec)
+        # A file with no ``seam`` is seam 1: strict old behaviour (HI-32).
+        wrap_replay_boundaries(engine, cursor, rec,
+                               seam=int(hdr.get("seam", 1)))
         self.engine = engine
         H.rec = rec
 

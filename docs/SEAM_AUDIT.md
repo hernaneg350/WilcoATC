@@ -178,3 +178,45 @@ Open questions for you:
 - I read `announcements._scan/pick`, `lvars` bridges, `controllers` joystick path, `simbrief`, `llm` providers only partly (listed by entry points); `Engine` call sites of `simvehicles` (title_for 32k calls per 2,490 ticks) were not traced to their caller.
 - S0 has no refusals, swaps, doors, systems, servicepoints, vehicles, online network, LLM, SimBrief, FSLTL: classes for those objects come from code reading only, not from data.
 - The recording shows `online.enabled` False and `gsx` unchanged; GSX/lvars real behaviour with GSX installed is unseen.
+
+## 8. Stage 1 outcome (2026-12-06, HI-31 to HI-33)
+Written after doing stage 1 of section 5. Facts carry file:line; the rest of this document is unchanged.
+
+### 8.1 What was done
+- HI-31: `Engine.weather_for` and `Engine.atis_for` are recorded and replayed entry points (class D). `begin_transmission`, `end_transmission`, `_watch_transmission` were checked and left alone (reasons in HI-31).
+- HI-32: header field `seam` (2 for new recordings; absent = 1 = the old behaviour, replay of such a file is unchanged). `engine_hooks.RUN_REAL` lists the class-B members that replay runs for real at seam 2. There are TWO: `online.enabled` and `simtraffic.has_detailed`.
+- HI-33: `record --tap-internal` and `python -m wilcoatc.replay taps FILE` (see HARNESS_ISSUES).
+
+### 8.2 Where the staging in section 5 is wrong
+1. "Step 1 changes only `BOUNDARIES`: the 119.7k B feeds disappear" (section 5 last paragraph; summary 10; section 4) does not hold. A class-B query is a pure read of the object's own fields, but replay never fills those fields: commands on a boundary object are stubbed in replay (`boundary.py:125-141`: the stub emits the recorded `cmd` and returns the recorded result, it never calls the target), so `attach`, `sync`, `open`, `register`... never run, and the SimConnect dispatch callbacks (`on_assigned`, `on_refused`, `on_read`, `on_frame`, `on_reading`, `on_aircraft`) are not recorded. "Tap commands, run the object for real" is only possible if the commands run for real too, and they need a DLL, which replay does not have. That is stage 2 (the raw DLL tier and a fake DLL), not stage 1.
+2. What drops at stage 1 is 15,527 items of S0's 224,770 (6.9%), 2.19 MB of 42.25 MB (5.2%), 7.4% of the feeds: `online.@enabled` 10,666 items / 1.50 MB (8,665 of them ambient, so replay never read them) and `simtraffic.has_detailed` 4,861 / 0.68 MB. The audit's "119.7k items / 17.1 MB" stays recorded.
+3. Found while checking: the engine reads `simwatch.user_object_id` as a plain attribute (engine.py:4137, 4201-4203, 4610), filled only by a SimConnect dispatch callback (simaircraft.py:413). The `BoundaryStub` forwards unlisted attributes to the real, never-attached object, so in replay it is `None`; live it is an object id. It is neither recorded nor served today (HI-12/HI-06 did not list it). It decides `simdoors.is_the_pilot` / `simsystems.is_the_pilot` (engine writes it into both) and engine.py:4610. Stage 2 must record it (the first `AircraftObjectId` message) or `on_aircraft` must run for real.
+
+### 8.3 Per member (class B in section 2.1): run for real at seam 2?
+`stage 2 needs` = what must be recorded (or run for real) before the member can leave the recording.
+| member | real? | why (evidence) | stage 2 needs |
+|---|---|---|---|
+| online.enabled | YES | `self.provider in PROVIDERS` (network.py:229); `provider` assigned once in `__init__` from `config.network.provider` (network.py:217; grep: no other writer); replay builds the engine from the recorded config | nothing |
+| simtraffic.has_detailed | YES | `_titles_at(DETAILED...)` reads only `lod_models` (engine.py:424, from config) and the module tables `TITLES`/`titles_for` (aitraffic.py:613-623, 855-871); the FSLTL table is consulted but dropped on that level (866-871), so replay's `_ReplayLiveries` returns `()` from `models` | nothing |
+| facilities.available | no | `_handle` set in `open()` (facilities.py:229), a command replay stubs; `_failed` (261) likewise | result of `SimConnect_Open` on the private session |
+| simtraffic.available, drawing, refused | no | `_ready`/`_broken` set in `attach` (aitraffic.py:993-1023, stubbed command); `_refused` in `_create` (1217, from `sync`) and `on_refused` (1824, an Exception message) | DLL results of attach; Exception messages with time |
+| simtraffic.count, has, failed, title_of, level_of, swapping, target_level, objects_of, object_id | no | `_objects/_titles/_levels` written by `_create`/`_reskin` (1342-1344, inside `sync`, stubbed) and `on_assigned` (1769-1771, AssignedObjectId dispatch, not recorded); `_failed` (1215, 1222) by `sync` | AssignedObjectId and Exception messages with time, int results of AICreate; `sync` run for real on a fake DLL |
+| simtraffic.read_position, height_above_ground, resting_pitch | no | `_drawn` filled by `on_read` (1477, the 1 Hz read-back) and `on_frame` (1588) | read-back SimObjectData per object; frame cadence (risk R9) |
+| simtraffic.livery_matches | no | filters `_bad_titles` (1251, 1317, 1799, 1811: refusals from `sync` and dispatch) and uses `ai_liveries`, filled by a DLL enumeration worker (engine.py:1035) that replay stubs to `[]` (engine_hooks `install_start_replay`) | refusals; the livery enumeration result |
+| simtraffic.livery_of | no | `_painted` (1254, 1347) written by `sync` | `sync` for real |
+| simtraffic.describe, simvehicles.describe, simdoors.describe, simsystems.describe, simwatch.describe, facilities.describe | no | strings built from the fields above | as their objects |
+| simvehicles.available, refused, count, has | no | `_ready/_failed` by `attach` (groundvehicles.py:651-717), `_objects` by `sync`/`on_assigned` | as simtraffic |
+| simvehicles.smooth, rates, raised | no | `_frames and _freeze` set by `attach`; `rates` reads `motion` and `frame_timing(self._sim)` (1243); `raised` reads `_raised`/`_posed_at` (1332) from `sync`/`on_read` | as simtraffic |
+| simvehicles.title_for, listed_gsx, discovering (class C) | no | `titles`/`_listed` come from the discovery worker on its own DLL session, which replay stubs to `[]`; `_bad_titles` from refusals (groundvehicles.py:984-1030) | the discovery lists keyed by kind; refusals |
+| simdoors.available | no | `_ready` set by `attach` (doors.py:322), `_refused` by `sync` (495) | DLL results of attach |
+| simdoors.can_push, moving, open_now, phase, plan | no | `_plans` written by `register`/`sync` (stubbed, doors.py:417, 471) and `on_reading` (570-577, a ONCE reply) | door readings with time; `sync` for real |
+| simdoors.is_the_pilot | no | `user_object_id` is written by the engine from `simwatch.user_object_id` (engine.py:4203), which is a dispatch value (section 8.2.3) | simwatch's first own-aircraft message |
+| simsystems.available, plan, is_the_pilot | no | `_ready` (systems.py:149) by `attach`; `_plans` (212) by `sync`; readings (292-298) by `on_reading`; `user_object_id` as for doors (engine.py:4137) | as doors |
+| servicepoints.available, points, standing | no | `_ready` (servicepoints.py:114) by `attach`; `_by_title`/`_standing` (146, 170, 175) by `ask` (stubbed) and `on_reading` | the ONCE replies per model title |
+| simwatch.available, count | no | `_ready` (simaircraft.py:362) by `attach`; `_seen` (423) by `on_aircraft` (dispatch) | the aircraft messages, changed ones with time (580 in S0) |
+| gsx.state, notice, asking, changed | no | `state` is written only by `poll` (gsx.py:662, 679), a recorded query replay serves and never executes; `_notice` (641-649) and `_walk` (556-631) by `request`/`start_pushback`/`_advance` (stubbed or reading files) | `bridge.read` per name with time; the menu file; `bridge.write` as output; then `GsxLink` runs for real |
+| register, want, forget, carry, tick (simdoors commands, class B) | n/a | commands: they stay `cmd` outputs, as the decision says; running them needs the state above | |
+
+### 8.4 Verified / not verified
+Verified: the table above is from reading the code (file:line); the two members are exercised by `tests/test_replay_hardening.py::SeamHI32` (record at seam 1 and 2, replay twice identical, feed volume, old files). Not verified: nothing about real SimConnect; `has_detailed` with a real FSLTL table (the test uses a stand-in); that the engine under a new core keeps calling these two members the same way.
+

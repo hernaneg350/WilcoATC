@@ -773,6 +773,94 @@ class PanelThreadHI31(unittest.TestCase):
         self.assertEqual(atis(a), atis(N.normalise(self.rec)))
 
 
+def feed_count(rec, o=None, m=None):
+    return len([i for i in rec.items if i["kind"] == "feed"
+                and (o is None or i["o"] == o) and (m is None or i["m"] == m)])
+
+
+@need_engine
+class SeamHI32(unittest.TestCase):
+    """HI-32: seam version 2. The members in ``engine_hooks.RUN_REAL`` are no
+    longer recorded and replay runs them for real; a recording with no
+    ``seam`` (or ``seam: 1``) replays exactly as before."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.new, cls.db2 = scenario.record(None)
+        cls.old, cls.db1 = scenario.record(None, seam=1)
+
+    def test_the_header_says_which_seam(self):
+        self.assertEqual(self.new.header["seam"], 2)
+        self.assertEqual(self.old.header["seam"], 1)
+
+    def test_run_real_members_are_not_recorded_at_seam_2(self):
+        self.assertGreater(feed_count(self.old, "online", "@enabled"), 10)
+        self.assertEqual(feed_count(self.new, "online", "@enabled"), 0)
+        self.assertEqual(feed_count(self.new, "simtraffic", "has_detailed"), 0)
+
+    def test_the_volume_drops_by_exactly_the_run_real_feeds(self):
+        gone = sum(feed_count(self.old, o, m if m.startswith("@") else m)
+                   for o, names in EH.RUN_REAL.items() for m in
+                   [("@" + n if n == "enabled" else n) for n in names])
+        self.assertEqual(feed_count(self.old) - feed_count(self.new), gone)
+        self.assertGreater(gone, 0)
+        # Nothing else changed: the outputs are the same stream.
+        self.assertEqual(N.normalise(self.old), N.normalise(self.new))
+
+    def test_a_seam_2_recording_replays_twice_identically(self):
+        a = replay_of(self.new, self.db2)
+        b = replay_of(self.new, self.db2)
+        self.assertEqual(N.normalise(a), N.normalise(b))
+        self.assertEqual(N.normalise(a), N.normalise(self.new))
+
+    def test_a_seam_1_recording_replays_as_before(self):
+        run = replay_of(self.old, self.db1)
+        self.assertEqual(N.normalise(run), N.normalise(self.old))
+
+    def test_a_file_with_no_seam_field_is_seam_1(self):
+        old = scenario.read_lines(
+            [__import__("json").dumps({k: v for k, v in
+                                       self.old.header.items() if k != "seam"})
+             + "\n"] + [__import__("json").dumps(i) + "\n"
+                        for i in self.old.items])
+        self.assertNotIn("seam", old.header)
+        self.assertEqual(N.normalise(replay_of(old, self.db1)),
+                         N.normalise(self.old))
+
+    def test_replay_does_not_consume_a_recorded_answer_for_a_run_real_member(self):
+        # The recording of seam 1 has `online @enabled` answers; replayed as
+        # seam 2 they would be unexpected items in the way of the next answer.
+        # Replay of seam 2 never asks for them (the test above is the proof);
+        # here the stub itself: no cursor item is consumed.
+        engine, _ = fresh_engine()
+        cursor = core.Cursor([])
+        EH.wrap_replay_boundaries(engine, cursor, Recorder(io.StringIO()), seam=2)
+        self.assertFalse(engine.online.enabled)           # config: provider none
+        self.assertEqual(cursor.pos, 0)
+        self.assertIsInstance(engine.simtraffic.has_detailed("B738", ""), bool)
+        self.assertEqual(cursor.pos, 0)
+
+    def test_has_detailed_does_not_need_the_fsltl_table_in_replay(self):
+        engine, _ = fresh_engine()
+        cursor = core.Cursor([])
+        EH.wrap_replay_boundaries(engine, cursor, Recorder(io.StringIO()), seam=2)
+        real = engine.simtraffic._t
+        want = real.has_detailed("B738", "")
+        real.liveries = EH._ReplayLiveries(
+            {"source": "x", "airlines": [], "n": 3}, cursor)
+        self.assertEqual(engine.simtraffic.has_detailed("B738", ""), want)
+        self.assertEqual(engine.simtraffic.has_detailed("B738", "DAL"),
+                         real.has_detailed("B738", "DAL"))
+
+    def test_run_real_members_are_class_b_members_that_exist(self):
+        engine, _ = fresh_engine()
+        for attr, names in EH.RUN_REAL.items():
+            queries = EH.BOUNDARIES[attr][0]
+            for name in names:
+                self.assertIn(name, queries)
+                self.assertTrue(hasattr(getattr(engine, attr), name))
+
+
 def prelude_state(d):
     d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
             altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,

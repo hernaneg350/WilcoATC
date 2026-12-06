@@ -285,3 +285,10 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Consequence, user-approved: panel-thread calls take the unit lock, so they are serialised with ticks while recording.
 - Checked, not changed: `begin_transmission`, `end_transmission`, `_watch_transmission` (HI-06/HI-08 machinery already covers the only state they feed, the `_handle_transmission` worker; reasons in HI-31).
 - Test `PanelThreadHI31`; fails without the change. Old recordings (S0) unchanged: their ambient items stay `amb` and are skipped. Synthetic golden unchanged.
+
+### [HARNESS] HI-32 seam version 2: run provably-safe bookkeeping for real (2026-12-06, stage 1, commit 2 of 3)
+- Header `seam` (2 now; absent = 1, replay unchanged). `engine_hooks.RUN_REAL` = `online.enabled`, `simtraffic.has_detailed`; `boundaries_for(seam)`; `wrap_record_boundaries/wrap_replay_boundaries(..., seam)`; `_ReplayLiveries.models`; `validate` prints the seam; `scenario.record(seam=)`.
+- Decision with evidence: every other class-B member stays recorded exactly as today; their state is filled by stubbed commands and unrecorded SimConnect dispatch callbacks (the audit's step 1 overlooked it). `docs/SEAM_AUDIT.md` section 8 (per member, file:line, what stage 2 must record). The audit's staging is inconsistent on this point (8.2).
+- Measured: S0 would shrink by 15,527 items (6.9%) / 2.19 MB (5.2%), not by 119.7k / 17.1 MB. Synthetic: -70 feeds. S0 validates and replays as before (stops at seq 10346). New gap noted: `simwatch.user_object_id` (8.2.3).
+- Tests `SeamHI32`. Synthetic golden unchanged. No legacy file touched.
+

@@ -18,7 +18,10 @@ SimConnect is recorded at two tiers but replayed at one.
 ## File
 JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
 * header: `{"type":"header","format":"wilcoatc-replay","version":1,
-  "wall_start","mono_start","utc_offset_s","serialize", ...}`; the engine layer
+  "wall_start","mono_start","utc_offset_s","serialize", ...}`; `seam` (engine
+  recordings, HI-32): 2 = the members of `engine_hooks.RUN_REAL` are not recorded
+  and replay runs them for real; absent or 1 = every boundary member is a recorded
+  answer and replay serves it (the original behaviour, kept for old files); the engine layer
   adds config (api key redacted), plan/route, nav.sqlite sha256, seeds,
   PYTHONHASHSEED status (`hash_unpinned` flag), initial state, versions.
 * item: `{"seq","t","tw","dir","kind", ...}`; `seq` is gap-free from 0 and file
