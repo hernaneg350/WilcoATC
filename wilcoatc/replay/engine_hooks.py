@@ -61,7 +61,13 @@ ENTRY_POINTS = ("start", "play_atis", "set_radio", "swap_radio", "set_squawk",
                 "begin_session", "apply_flight_plan", "load_flight_plan",
                 "use_route",
                 "load_route_text", "first_officer_transmits", "tune",
-                "refresh_state")
+                "refresh_state",
+                # HI-31: they look like reads but write engine state (the
+                # weather and ATIS caches, the letter roll, the approaches
+                # worker, engine.py:1905-2083). The panel's snapshot() calls
+                # them from its own thread every ~0.4 s, so each call is a
+                # unit and replay makes the same call at the same position.
+                "weather_for", "atis_for")
 
 #: The label of the worker thread ``Engine.end_transmission`` starts for a
 #: spoken call (engine.py:2804). Replay does not run ``end_transmission``; it

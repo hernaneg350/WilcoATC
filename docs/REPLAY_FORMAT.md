@@ -197,6 +197,10 @@ NOT verified, and known gaps:
   recorded flagged `amb` and not replayed. If such a call changes engine state
   that later decisions use (HI-04: panel actions that are not entry points) the
   replay will not have that change.
+  Since HI-31 `Engine.weather_for` and `Engine.atis_for` are entry points (units
+  with their arguments), so the panel's `snapshot()` is no longer such a case
+  for recordings made after that change; older recordings still have those calls
+  as `amb` items.
 * Aliases of a boundary object are re-pointed by an identity scan of the
   engine and the wilcoatc objects reachable from it (3 levels, one level of
   list/tuple/dict values, bound methods). A reference held inside a closure or

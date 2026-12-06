@@ -279,3 +279,9 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### Decision (user, 2026-12-06): how replay outputs are compared
 - Outputs are compared in ORDER, not by timestamp (the default of `diff` / `normalise`, `keep_time` off). Time as an INPUT (the recorded virtual clock) is reproduced exactly, so time-driven decisions (readback chase, deadlines) still show as the presence or order of outputs. Time inside the CONTENT of an output (ATIS time, spoken times) is compared like any other words. A tolerance or relative-order check for specific scenarios (e.g. W4) stays an option for the migration phase.
 - The traffic read sites in the plan (`controller.py:2110, 2501, 2546, 2956`) are not a recording or checking target: their effects are observable in outputs. They are a coverage pointer for choosing scenarios (W4).
+
+### [HARNESS] HI-31 weather_for / atis_for are recorded and replayed entry points (2026-12-06, stage 1 of the seam audit, commit 1 of 3)
+- `engine_hooks.ENTRY_POINTS` gains `weather_for` and `atis_for` (they write the engine's weather and ATIS caches, roll the letter and start the approaches worker; the panel's `snapshot()` calls them from its own thread). Recording: unit with args; replay: the same call at the same position. No legacy file touched (`git diff --stat v2.0.0 HEAD -- wilcoatc ':!wilcoatc/replay'` empty).
+- Consequence, user-approved: panel-thread calls take the unit lock, so they are serialised with ticks while recording.
+- Checked, not changed: `begin_transmission`, `end_transmission`, `_watch_transmission` (HI-06/HI-08 machinery already covers the only state they feed, the `_handle_transmission` worker; reasons in HI-31).
+- Test `PanelThreadHI31`; fails without the change. Old recordings (S0) unchanged: their ambient items stay `amb` and are skipped. Synthetic golden unchanged.

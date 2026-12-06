@@ -667,6 +667,111 @@ class CrewHI21to24(unittest.TestCase):
         self.assertEqual(dataclasses.asdict(rp.engine.config.immersion), want)
         self.assertTrue(rp.engine.config.immersion.cabin)
 
+def panel_snapshot_loop(engine, stop, errors, every=0.02, calls=None):
+    """What the web panel's ``snapshot()`` does to the engine, from its own
+    thread (web/server.py:2015-2025): ask for the weather and the ATIS of the
+    field in view. ``wilcoatc.web.server`` needs a web stack that is not a
+    dependency of the tests, so the two calls are made here."""
+    import time as _t
+    while not stop.is_set():
+        try:
+            station = engine.station
+            ident = station.ident if station is not None else "KTST"
+            engine.weather_for(ident)
+            engine.atis_for(ident)
+            if calls is not None:
+                calls.append(1)
+        except Exception as exc:                       # pragma: no cover
+            errors.append(exc)
+        _t.sleep(every)
+
+
+def flow_with_panel(errors):
+    def flow(d):
+        # The simulated world changes between units, as it does in replay:
+        # the clock moves under the unit lock.
+        locked_wait = d.wait
+
+        def wait(seconds):
+            with EH.H.rec.unit_lock:
+                locked_wait(seconds)
+        d.wait = wait
+        stop = threading.Event()
+        calls = []
+        t = threading.Thread(target=panel_snapshot_loop,
+                             args=(d.e, stop, errors, 0.02, calls), name="panel")
+
+        def panel_looks(n=3):
+            # Let the panel look n more times before the world moves on.
+            import time as _t
+            want, end = len(calls) + n, _t.monotonic() + 10
+            while len(calls) < want and _t.monotonic() < end:
+                _t.sleep(0.01)
+        t.start()
+        try:
+            d.state(sea_level_pressure_hpa=1013.0, ambient_wind_direction=90.0,
+                    ambient_wind_velocity=5.0)
+            panel_looks()
+            scenario.script(d)
+            # The weather changes and its minute is up: the letter rolls.
+            d.state(ambient_wind_direction=200.0, ambient_wind_velocity=14.0,
+                    sea_level_pressure_hpa=1004.0)
+            d.wait(70)
+            panel_looks()
+            d.tick(3)
+            d.wait(70)
+            panel_looks()
+            d.tick(3)
+        finally:
+            stop.set()
+            t.join(10)
+    return flow
+
+
+@need_engine
+class PanelThreadHI31(unittest.TestCase):
+    """HI-31: the panel's ``snapshot()`` calls ``weather_for`` and ``atis_for``
+    from its own thread. They write engine state (caches, the ATIS letter,
+    the approaches worker), so they are recorded and replayed entry points."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.errors = []
+        cls.rec, cls.db = scenario.record(None,
+                                          script_fn=flow_with_panel(cls.errors))
+
+    def test_the_recording_holds_the_panel_calls_as_units(self):
+        self.assertEqual(self.errors, [])
+        self.assertTrue(self.rec.complete)
+        names = [i["name"] for i in self.rec.items if i["kind"] == "unit_begin"]
+        self.assertGreater(names.count("atis_for"), 2)
+        self.assertGreater(names.count("weather_for"), 2)
+        # Nothing the panel thread does is ambient any more.
+        amb = [i for i in self.rec.items if i.get("amb")]
+        self.assertEqual([i for i in amb if i["kind"] in ("radio_log", "tx")], [])
+        # The approaches worker (engine.py:3792), started from atis_for, is
+        # part of the recording and the replay starts it (HI-31).
+        begin = [i for i in self.rec.items if i["kind"] == "unit_begin"]
+        self.assertTrue([i for i in begin if i["name"].startswith(
+            "worker:WilcoATC-approaches")])
+
+    def test_the_atis_letters_rolled(self):
+        rows = [i for i in self.rec.items if i["kind"] == "radio_log"
+                and i["rk"] == "decision" and i["fields"].get("what") == "atis"]
+        letters = [r["fields"]["letter"] for r in rows]
+        self.assertGreaterEqual(len(set(letters)), 2, letters)
+
+    def test_two_replays_are_complete_identical_and_match_the_recording(self):
+        first = replay_of(self.rec, self.db)
+        second = replay_of(self.rec, self.db)
+        self.assertTrue(first.complete and second.complete)
+        a, b = N.normalise(first), N.normalise(second)
+        self.assertEqual(a, b)
+        self.assertEqual(a, N.normalise(self.rec))
+        atis = lambda lines: [x for x in lines if '"atis"' in x or "atis" in x]
+        self.assertGreaterEqual(len(atis(a)), 2)
+        self.assertEqual(atis(a), atis(N.normalise(self.rec)))
+
 
 def prelude_state(d):
     d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
