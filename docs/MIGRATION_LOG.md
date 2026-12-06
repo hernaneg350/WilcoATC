@@ -336,3 +336,11 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Decision (user, 2026-12-06): accept the FSLTL / AI-livery gap in seam 3 replay. No FSLTL fleet or custom AI livery packs for any recording (added to `RECORDING_GUIDE.md` section 2, step 5). `livery_of` and `livery_matches` stay recorded; `title_of` and the swap members run for real, as the stage 2 agent split them.
 
 - Scenario docs: citations into `wilcoatc/replay/engine_hooks.py` and `replay/cli.py` re-pointed to the current lines (audio=None `engine_hooks.py:1884`, header navdb sha `:1322`, BOUNDARIES `:84-120`, ui emit `:348-351`, re-exec `replay/cli.py:75`). Citations into legacy files are unchanged and still valid (the legacy diff against v2.0.0 is empty). The only commit named as the recording base is `2c38c59` (guide section 1).
+
+### [P0.3] Scenario 0 rehearsal S0b: decisions and doc update (2026-12-06)
+- Recording commit is now `1b3b123` (the latest commit). VERIFIED: `git diff --stat 2c38c59 1b3b123 -- wilcoatc tests` is empty, so the code is the harness commit `2c38c59`; the user had `1b3b123` checked out.
+- Decision (user): traffic ON in S0b with `traffic.seed: 12345` ("last time we caught a nice set of bugs"). This does not change the rule that W2 and W4 are the traffic scenarios.
+- Decision (tech lead, user agreed): do NOT set `PYTHONHASHSEED` by hand in S0b, so it tests the launcher's child process (HI-25) on Windows. Other scenarios keep setting it until S0b shows the launcher works. Fallback: set it and record again.
+- Launch mode: `gui` (browser opens); "if it works it works". Command in guide section 5: `record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0b.yaml gui`. VERIFIED on the Mac only that the arguments parse (`--version` and `gui --help`); not run on Windows.
+- Open, user to decide: `weather.online`, `immersion`, `gsx` in S0b (suggestion: weather online and immersion on; AI, network and ADS-B off).
+- Docs: `RECORDING_GUIDE.md` (section 1 commit, step 6, section 5 command, S0b config block) and `SCENARIOS.md` (section 0 launch mode, Scenario 0 steps 6 and 10).

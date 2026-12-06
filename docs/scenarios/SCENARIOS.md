@@ -66,7 +66,7 @@ Still open:
 * SAEZ runways 11/29 and 17/35 and an ILS at SABE: confirmed by the user (2026-12-05). The user expects a centre position for a 300+ nm
   route out of SAEZ; the `freq` output in Scenario 0 confirms it.
 * `freq SAEZ` / `freq SABE` output: not yet received; collected in Scenario 0.
-* Launch mode (console, `gui --no-browser` or `app`) for all recordings: decided in Scenario 0.
+* Launch mode for all recordings: S0b (Scenario 0, step 10) tries `gui`; if it records and stops cleanly, that is the mode for every scenario (user, 2026-12-06: "if it works it works"); decided from its result.
 * How the recordings get from the user's Windows machine to the tech lead's machine: decided in Scenario 0.
 * G5 (AFIS) deferred: no suitable airport; user to decide later.
 * Seed-search script not built (TODO for the tech lead, own tool outside `wilcoatc/replay`).
@@ -282,19 +282,25 @@ Steps (each one is a stop point):
 5. Push to talk: set `ptt.mode` and the key or joystick button in the config, and test that a press produces an `stt` item. Also say the
    registration you will use (for example "Lima Victor Alpha Bravo Charlie, request taxi") and look at the `stt` text: whether the recogniser
    hears an Argentine registration is UNVERIFIED, and the callsign goes in `flight.callsign` of every C172 config.
-6. Launch mode. The guide proposes `console` for most scenarios and `gui --no-browser` for the SimBrief ones, and only the `console` start-up
-   was exercised under the recorder (guide section 5). A single mode for all recordings means fewer variables. The question is settled here by
-   making a short recording in each mode and comparing: whether the mode takes push to talk, whether SimBrief loads (the panel button), whether
-   it stops cleanly and validates. Default: the panel (`gui --no-browser`) for every scenario, with `console` as the fallback if the panel does not
-   record cleanly. Result: one mode for every scenario, or a reason for two.
+6. Launch mode. Decided by the user: launch with `gui` (the panel, browser opens) and, if it works, use it for every scenario; `console` stays the
+   fallback if the panel does not record or stop cleanly (the guide's per-scenario modes in section 5 then apply). Only the `console` start-up was
+   exercised under the recorder before S0b. S0b (step 10) shows whether `gui` takes push to talk, loads SimBrief from the panel, and stops
+   cleanly and validates. Result: one mode for every scenario, or a reason for two.
 7. SimBrief: pilot id set, the panel button loads a plan after start-up (never `load_on_start`, never `.pln`; HI-01, HI-15). Also: does the user's
    SimBrief have a C172 profile, and does it give a SID, a STAR and a step climb for a C172? (Open: G1, W3 and W6 need it.)
 8. Simulator side: do not click the panel's ATIS or briefing buttons during any recording (HI-04, user decision 2026-12-05); no override files in the data root (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`; user has none). Add-ons that inject traffic (FSLTL, AIG) and GSX closed unless a scenario asks; how to force weather (W5); real-world daylight at
    the field for the scenarios that depend on it (section 2.2).
 9. Transfer: how a finished recording, its config and its nav.sqlite copy get to the tech lead's machine.
-10. Rehearsal of the ritual (guide section 3, steps 1 to 10) on a 2-minute throwaway recording: record, stop cleanly, `validate`, then the tech lead
-    replays it twice and the outputs must be identical (V0.3). If the replay diverges from its own recording, that is a harness finding, logged in
-    `docs/HARNESS_ISSUES.md`, before any scenario is flown.
+10. Rehearsal, S0b (guide section 3, steps 1 to 10; it combines steps 6, 7 and 10 and is not a scenario): a short real flight at SAEZ, C172, callsign LV-SKY,
+    record in `gui` mode on commit `1b3b123`. Config `S0b.yaml`: the base plus `traffic: {enabled: true, seed: 12345}` (user, 2026-12-06: traffic caught the
+    last bugs; no FSLTL fleet or livery packs, as ruled), SimBrief loaded from the panel ("Load latest flight") after start-up, push to talk on SPACE. Do NOT
+    set `PYTHONHASHSEED` by hand: the launcher pins it, and S0b is its first test on Windows. Ground 121.750, Tower 118.600, take off, stop with ONE Ctrl+C
+    after the Departure handoff, wait for `recorded -> <file>`, `validate`. Then the tech lead checks the header (seam 3, `closed by: sigint`,
+    `hash_unpinned: false`, nav.sqlite sha `89a3f155...`, callsign, traffic on), replays it twice and the outputs must be identical (V0.3). If the replay
+    diverges from its own recording, that is a harness finding, logged in `docs/HARNESS_ISSUES.md`, before any scenario is flown. What S0b checks for the first
+    time on a real run: HI-25 (launcher), HI-29 (clean stop on Windows), HI-30 (gzip), HI-31 (panel `weather_for`/`atis_for` recorded), HI-35 (seam 3 with traffic).
+    Open, user to decide: whether `weather.online`, `immersion` and `gsx` are on in S0b (tech lead's suggestion: weather online and immersion on; AI and
+    network stay off).
 
 Done when: the throwaway recording validates, replays identically twice, and the launch mode, the push-to-talk setup and the transfer path are written
 in `SCENARIO_LOG.md`.

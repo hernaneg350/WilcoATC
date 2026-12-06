@@ -31,12 +31,12 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is now `brain-migration` at commit `2c38c59` (the last `[HARNESS]` commit; later commits only add docs). Earlier recording commits (`b340362`, `2169c64`, `6152127`, `3eef22d`, `19477ff`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 2c38c59 -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 181 tests pass. The tag `v2.0.0` alone has NO harness.
+"v2.0.0 plus the harness" is now `brain-migration` at commit `1b3b123` (the latest commit; the last `[HARNESS]` commit is `2c38c59` and the three commits after it only change docs, VERIFIED: `git diff --stat 2c38c59 1b3b123 -- wilcoatc tests` prints nothing). Earlier recording commits (`b340362`, `2169c64`, `6152127`, `3eef22d`, `19477ff`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 1b3b123 -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 181 tests pass. The tag `v2.0.0` alone has NO harness.
 
 ```
 git fetch --all --tags
-git checkout 2c38c59
-git status                 # must say: HEAD detached at 2c38c59, nothing to commit
+git checkout 1b3b123
+git status                 # must say: HEAD detached at 1b3b123, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
 
@@ -76,7 +76,7 @@ Do these in order. The reasons are in the right column.
 | 3 | Only for W2: do a short warm-up run (not recorded) at SAEZ with the simulator connected, so the simulator's frequencies are imported into `nav.sqlite` (`sim.frequencies_from_sim` default true, `config.py:1236`), then run `freq SAEZ` again and compute the callsign (section 6). | The first-call-missed rule hashes the station's frequency as the engine sees it |
 | 4 | Copy `nav.sqlite` to `recordings\<ID>\nav.sqlite` BEFORE starting. This is the pristine copy. | The session may rewrite it (`navdata/localdata.py` `replace_airport`, `docs/REPLAY_FORMAT.md:109-111`). The recording header stores the sha256 of the file at start-up (`engine_hooks.py:1322`); replay needs the same bytes. |
 | 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Do not touch Settings in the panel during the run, and do not press any traffic button (spawn on runway, GSX vehicles, debug triggers). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
-| 6 | Set the hash seed, in the same shell you will launch from: PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`. | Pins set ordering; the header then says `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Also stops the launcher's `os.execve` re-exec (`replay/cli.py:75`, `_reexec_if_needed`; on Windows it now runs a child process, HI-25), which is unverified on Windows. |
+| 6 | Do NOT set the hash seed by hand in S0b: the launcher pins `PYTHONHASHSEED=0` itself by running a child process on Windows (`replay/cli.py:75`, `_reexec_if_needed`, HI-25), and S0b is the first test of that on Windows. The header must say `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Every other scenario: until S0b has shown the launcher works, set it first (PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`), which skips the child process. | Pins set ordering. If the launcher misbehaves in S0b, set the variable and record again; it is logged as a harness issue. |
 | 7 | Launch with the command in section 5. | |
 | 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
 | 9 | Stop cleanly: console `/quit`; panel modes: Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. If nobody can reach the keyboard: `python -m wilcoatc.replay stop <file>` from another terminal (it creates `<file>.stop`; the recorder closes the file), or close the console window (Windows: UNVERIFIED). `validate` prints `closed by: <how>`; a footer without it was not written by the recorder and is not a clean stop. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2; `finalize` can close it into a new file, marked `closed_by: finalize`) |
@@ -112,6 +112,11 @@ ptt: {mode: keyboard, key: space}   # push to talk on SPACE (user: in daily use,
 Per scenario (add to the base; `<...>` you fill in):
 
 ```yaml
+# S0b (Scenario 0 rehearsal; SAEZ, C172; traffic ON on purpose; load the plan from the panel after start-up)
+traffic: {enabled: true, seed: 12345}    # non-zero seed; no FSLTL fleet or livery packs
+flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}
+# open, user to decide: weather.online, immersion, gsx (base values stay off until then)
+
 # G1 (C172; also set up SimBrief from the panel button after the recorder starts; first officer on, no cabin crew, no pushback)
 immersion: {enabled: true, copilot: true, cabin: false, confirmations: true, interphone: true, radio_readbacks: false}
 gsx: {enabled: false}
@@ -171,8 +176,16 @@ database: `record -o F -- --version` printed `WilcoATC 2.0.0`; `record -o F -- c
 reached the engine, failed on the missing `nav.sqlite` and said `nothing recorded`, as designed):
 
 ```
-python -m wilcoatc.replay record -o recordings\G3\G3.wreplay -- --config recordings\G3\G3.yaml console
+python -m wilcoatc.replay record -o recordings\G3\G3.wreplay.gz -- --config recordings\G3\G3.yaml console
 ```
+
+VERIFIED on the Mac at `1b3b123`: `record -o F.wreplay.gz -- --version` prints `WilcoATC 2.0.0`, and `gui --help` after `--config` parses. The Scenario 0 rehearsal (S0b) uses `gui` (the panel opens a browser; `--no-browser` is only for a machine with no browser):
+
+```
+python -m wilcoatc.replay record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0b.yaml gui
+```
+
+Launch it yourself in your terminal, never through an agent. Stop with ONE Ctrl+C and wait for `recorded -> <file>`.
 
 * `--config <file>` is a top-level option and MUST come before the sub-command (`cli.py:1724`).
 * Sub-commands after the `--` (`cli.py:1731-1779`): `console` (alias `run`; terminal, type your calls),
