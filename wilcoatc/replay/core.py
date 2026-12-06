@@ -61,6 +61,12 @@ def _same(recorded: Any, live: Any) -> bool:
     return _close(recorded, json.loads(dumps(encode(live))))
 
 
+#: Inbound items that are evidence only: kept in the file, never delivered and
+#: never waited for (``raw_in``: DLL payloads; ``msfs_reply``: when the
+#: simulator's replies reached the program, HI-40).
+EVIDENCE_KINDS = frozenset({"raw_in", "msfs_reply"})
+
+
 def _tick_of(item: dict) -> str:
     """", tick N" for a divergence message, when the item says which tick."""
     return f", tick {item['tk']}" if "tk" in item else ""
@@ -76,7 +82,7 @@ class Cursor:
         # ``amb`` items (emitted outside any unit, see recorder.py): nothing
         # replayed asks for them.
         self.inbound = [i for i in items
-                        if i["dir"] == "in" and i["kind"] != "raw_in"
+                        if i["dir"] == "in" and i["kind"] not in EVIDENCE_KINDS
                         and not i.get("amb")]
         self.pos = 0
         # Called with every inbound item once it is consumed. ``run`` sets it

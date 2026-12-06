@@ -51,7 +51,7 @@ in: `unit_begin` (driver: `tick`, `handle_text`, `handle_transmission`,
 `worker:<thread name>` (`worker:Engine._handle_transmission`, the thread
 `end_transmission` starts for a spoken call, is replayed as
 `handle_transmission` and carries `seconds`, `sample_rate`), or an entry point: `begin_session`, `set_radio`, ...),
-`state`, `simvar`, `feed`, `pilot_text`, `stt`, `raw_in`.
+`state`, `simvar`, `feed`, `pilot_text`, `stt`, `raw_in`, and `msfs_reply` (HI-40: evidence only, like `raw_in`, never delivered or waited for; `what` is `assigned` with `request` and `object`, `exception` with `exception` and `send`, or `first_data` with `request` and `object`: when the simulator's replies reached the program, with `tk`/`tm` saying in which tick and how far into it; not the routine readings or frames; recorded from the shared message pump's first reader, so it stops if that reader is detached).
 out: `tx`, `ui`, `radio_log`, `cmd`, `sim_write`, `raw_out`, `entry_exc` (`{name, exc}`: an outermost entry point raised; replay re-creates it and carries on). ctl: `unit_end`.
 
 Shapes added by the engine layer:

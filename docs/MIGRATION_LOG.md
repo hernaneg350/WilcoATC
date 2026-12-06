@@ -385,3 +385,7 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - User decision: use the tick id plus an offset, and keep the timestamps. `Recorder` adds `tk` and `tm` (a finer clock, `perf_counter`, in a real recording; the injected clock otherwise, so replays stay reproducible), `header.time_model`, `footer.ticks`; `validate` prints `ticks:`; `Divergence` messages name the tick; `normalise` ignores `tk`/`tm`. Tests `tests/test_replay_tick_ids.py` (5). 197 tests OK expected.
 - Decision made by the tech lead, to be confirmed: the replay clock still follows `t`, not `tk`/`tm`, because the engine saw the quantised monotonic clock; a finer replay clock would show the engine times it never saw.
 - Old recordings (no `tk`/`tm`) replay as before.
+
+### [HARNESS] HI-40 evidence of when the simulator's replies arrive (2026-12-06)
+- User: include diagnostic data if it would have helped. This is the data the HI-37 investigation lacked. Kind `msfs_reply` (assigned, exception, first_data) from the shared message pump, evidence only. Tests `tests/test_replay_reply_evidence.py` (3). 200 tests OK.
+- Not verified: against the real SimConnect library (the wrapper's message layout was read from the code); on Windows. An error while recording the evidence is swallowed so the pump is never disturbed.

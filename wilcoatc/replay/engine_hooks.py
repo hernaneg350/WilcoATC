@@ -409,6 +409,75 @@ def _bind(orig, self, args, kwargs):
     return values
 
 
+def install_reply_evidence():
+    """HI-40: record WHEN the simulator's replies reach the program, as
+    diagnostic evidence only (kind ``msfs_reply``; replay never delivers or
+    waits for it). Seam 3 runs the sim-side classes for real and records none
+    of their answers, so without this a recording could not say how long MSFS
+    took to create an aeroplane, which is what HI-37 had to infer. Recorded:
+    ``assigned`` (an object id was given), ``exception`` (a request failed),
+    and ``first_data`` (the first per-second reading of a request). Nothing
+    else: frames and the routine readings would flood the file. Each item
+    carries the tick and millisecond offset like any other.
+
+    There is one shared message pump per session; its first reader is wrapped
+    and sees every message. If that reader is detached, the evidence stops."""
+    import ctypes
+    from ..integrations import aitraffic as A
+    import importlib
+
+    mods = []
+    for name in ("aitraffic", "doors", "systems", "servicepoints",
+                 "simaircraft", "groundvehicles"):
+        try:
+            mod = importlib.import_module(f"wilcoatc.integrations.{name}")
+        except Exception:
+            continue
+        if hasattr(mod, "install_dispatch"):
+            mods.append(mod)
+    original = A.install_dispatch
+    first: set = set()
+    seen_requests: set = set()
+
+    def watch(data) -> None:
+        rec = H.rec
+        if rec is None or H.mode != "record":
+            return
+        try:
+            kind = int(data.contents.dwID)
+            if kind == A._assigned_message_id():
+                r = ctypes.cast(data, ctypes.POINTER(A._AssignedObjectId)).contents
+                rec.emit("in", "msfs_reply", what="assigned",
+                         request=int(r.dwRequestID), object=int(r.dwObjectID))
+            elif kind == A._exception_message_id():
+                r = ctypes.cast(data, ctypes.POINTER(A._Exception)).contents
+                rec.emit("in", "msfs_reply", what="exception",
+                         exception=int(r.dwException), send=int(r.dwSendID))
+            elif kind == A._RECV_SIMOBJECT_DATA:
+                r = ctypes.cast(data, ctypes.POINTER(A._ObjectData)).contents
+                request = int(r.dwRequestID)
+                if request not in seen_requests:
+                    seen_requests.add(request)
+                    rec.emit("in", "msfs_reply", what="first_data",
+                             request=request, object=int(r.dwObjectID))
+        except Exception:
+            pass                       # evidence must never disturb the pump
+
+    def install(simconnect, handler):
+        if simconnect is None or handler is None or id(simconnect) in first:
+            return original(simconnect, handler)
+        first.add(id(simconnect))
+
+        @functools.wraps(handler)
+        def reporting(data):
+            watch(data)
+            return handler(data)
+        return original(simconnect, reporting)
+
+    for mod in mods:
+        H.patch(mod, "install_dispatch", install)
+
+
 def _on_event_loop() -> bool:
     """Whether the calling thread is running an asyncio event loop (the
     panel's): a thread that must never wait for a tick."""
@@ -1515,6 +1584,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
     install_fixes_record()
     install_simbrief_record()
     install_start_record()
+    install_reply_evidence()
     _record_load_recording()
     H.patch(sys.modules["wilcoatc.engine"], "threading",
             _ThreadingProxy(make_record_thread()))
