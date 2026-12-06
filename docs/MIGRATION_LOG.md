@@ -297,3 +297,11 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Tests `TapsHI33`. Synthetic golden unchanged; S0 unchanged (no taps: the tool says so, exit 2).
 - Stage 1 complete. What it did NOT do (all stage 2, `docs/SEAM_AUDIT.md` section 8.3): every other class-B member, the raw DLL tier, a fake DLL, `simwatch.user_object_id`.
 
+
+### [HARNESS] Seam stage 1 done (2026-12-06, commits ed6eed1, 472a502, 3eef22d; subagent, verified by the tech lead)
+- Verified by the tech lead: HEAD `3eef22d`, 158 tests OK, tree clean, `git diff --stat v2.0.0 HEAD -- wilcoatc ':!wilcoatc/replay'` empty, no trailers.
+- HI-31: `weather_for` and `atis_for` are recorded and replayed entry points (a synthetic thread that mimics the panel's `snapshot()`; replays twice identical; fails without the change). The panel's calls now take the unit lock while recording (user-approved). `begin_transmission` / `end_transmission` left as they are (reasons in HI-31).
+- HI-32: header `seam` (2 for new recordings; none = seam 1, replay as before). The audit's staging was WRONG at step 1: only `online.enabled` and `simtraffic.has_detailed` can run for real today (-70 feeds in the synthetic flight; 6.9% of S0's items); every other class-B member needs the raw DLL tier (stage 2) because its state is filled by dispatch callbacks nobody records and replay stubs the commands (`boundary.py:125-141`). New gap: `simwatch.user_object_id` (`engine.py:4137,4201-4203,4610`) is filled by a callback (`simaircraft.py:413`) and recorded nowhere; stage 2 must record it. Detail in `docs/SEAM_AUDIT.md` section 8.
+- HI-33: `record --tap-internal` and `python -m wilcoatc.replay taps FILE`.
+- S0 (seam 1) still stops at seq 10346 (the approaches worker); expected, it predates the fix. Not yet verified on a real recording: the next flight (S0b) on `3eef22d` is that test.
+- Recording commit in `RECORDING_GUIDE.md` section 1 is now `3eef22d`.

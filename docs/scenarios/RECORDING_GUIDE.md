@@ -31,19 +31,16 @@ fixes the launch mode for all recordings.
 
 ## 1. What to record on: the commit
 
-"v2.0.0 plus the harness" is now `brain-migration` at commit `2169c64` (the last `[HARNESS]` commit). The old
-`replay-harness` commit `b340362` is OUT OF DATE: it lacks the hardening of HI-01 to HI-24
-(`docs/HARNESS_ISSUES.md`), and recordings made on it would not replay. VERIFIED: `git diff --stat v2.0.0 2169c64
--- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`. The tag `v2.0.0` alone has NO
-harness. This commit also contains the plan and scenario docs; that is accepted (the harness fixes live only on
-`brain-migration`, and the legacy code is byte-identical).
+"v2.0.0 plus the harness" is now `brain-migration` at commit `3eef22d` (the last `[HARNESS]` commit; later commits only add docs). Earlier recording commits (`b340362`, `2169c64`, `6152127`) are OUT OF DATE: they lack HI-25 (Windows launcher), HI-29 (clean stop, `closed_by`), HI-30 (gzip), HI-31 to HI-33 (panel calls recorded as units, seam version 2, taps). VERIFIED on the Mac: `git diff --stat v2.0.0 3eef22d -- wilcoatc ":!wilcoatc/replay"` prints nothing, so no legacy file differs from `v2.0.0`; 158 tests pass. The tag `v2.0.0` alone has NO harness.
 
 ```
 git fetch --all --tags
-git checkout 2169c64
-git status                 # must say: HEAD detached at 2169c64, nothing to commit
+git checkout 3eef22d
+git status                 # must say: HEAD detached at 3eef22d, nothing to commit
 git diff --stat v2.0.0 HEAD -- wilcoatc ":!wilcoatc/replay"      # must print nothing
 ```
+
+New in the launch command since the first recordings: name the output `.wreplay.gz` (gzip, about 16 times smaller, still readable if the recorder is killed); stop with `/quit` or Ctrl+C, or from another terminal with `python -m wilcoatc.replay stop <file>`; `validate` must print `closed by: <how>` (a footer without it was not written by the recorder). For the first real flights add `--tap-internal` after `record` (a redundant cross-check; replay ignores it, `python -m wilcoatc.replay taps <file>` uses it).
 
 If the harness changes again, this commit is updated here first (tech lead), and earlier recordings are re-evaluated.
 
