@@ -216,8 +216,10 @@ def _virtual_now() -> float:
 
 def _real_run(msfs, attr: str, target) -> "B.RealRun":
     """How a replay stub (or a recording with a stand-in simulator) runs
-    ``attr``'s commands for real: inside a boundary call, then the mock
-    delivers what the simulator would have answered."""
+    ``attr``'s commands for real: inside a boundary call. The mock's answers
+    are NOT delivered here but at the start of the next tick
+    (:func:`deliver_replies`, HI-37): live, MSFS's reply reaches the program
+    after the tick that asked has gone on, never inside the call."""
     def after(command, result):
         with _inside_source():
             if attr == "simwatch" and command == "attach" and result:
@@ -226,8 +228,20 @@ def _real_run(msfs, attr: str, target) -> "B.RealRun":
                 # id is how ``user_object_id`` becomes known (the gap found in
                 # stage 1). Real code, real request, mock answer.
                 target.request()
-            msfs.pump(_virtual_now())
     return B.RealRun(_inside_source, _quiet, after)
+
+
+def deliver_replies() -> None:
+    """Hand the stand-in simulator's queued answers to the sim-side classes.
+    Called once, at the start of every tick unit, in a recording with a
+    stand-in simulator and in replay alike (HI-37): an aeroplane asked for in
+    tick N is drawn from tick N+1 on, as it was live. Without this the mock
+    answered inside the same tick, ``traffic.confirm`` saw it drawn at once,
+    and every invented aeroplane joined and was flown one tick early."""
+    msfs = H.msfs
+    if msfs is not None:
+        with _inside_source():
+            msfs.pump(_virtual_now())
 
 
 #: Devices whose status the engine reads (props only). ``play`` etc. are not
@@ -416,6 +430,7 @@ def install_drivers():
         if rec is None:
             return orig_tick(self)
         with rec.unit("tick"):
+            deliver_replies()
             return orig_tick(self)
 
     H.patch(Engine, "_one_tick", one_tick)
@@ -1871,6 +1886,7 @@ class Replayer:
             return handler
 
         def tick(item, cur):
+            deliver_replies()
             engine._one_tick()
 
         def handle_text(item, cur):

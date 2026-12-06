@@ -99,7 +99,7 @@ At seam 3 replay builds the real `SimTraffic`, `SimVehicles`, `SimDoors`,
 `SimSystems`, `SimServicePoints` and `SimAircraft` and binds them to
 `wilcoatc/replay/fakemsfs.py`, a fake of the SimConnect wrapper layer they use.
 **The mock is happy path only: every request succeeds instantly.** An AI create
-request is answered at once with a fresh object id from a counter, moves, sets,
+request is answered with a fresh object id from a counter, **delivered at the start of the next tick, never inside the command that asked** (`engine_hooks.deliver_replies`, HI-37; live, MSFS's reply reached the program after the asking tick had gone on), moves, sets,
 events and removals are accepted, a read returns the last value written (0.0 if
 never written), the pilot's own object id is a fixed value, door and engine/light
 events change their variable at once. Not reproduced: latency, refusals,
