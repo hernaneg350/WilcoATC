@@ -292,3 +292,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Measured: S0 would shrink by 15,527 items (6.9%) / 2.19 MB (5.2%), not by 119.7k / 17.1 MB. Synthetic: -70 feeds. S0 validates and replays as before (stops at seq 10346). New gap noted: `simwatch.user_object_id` (8.2.3).
 - Tests `SeamHI32`. Synthetic golden unchanged. No legacy file touched.
 
+### [HARNESS] HI-33 record --tap-internal and the taps tool (2026-12-06, stage 1, commit 3 of 3)
+- `BoundaryProxy(taps=, tap_props=)` writes `tap` items (dir `ctl`) for the `RUN_REAL` members; `BoundaryStub(tap=)` reports each replayed answer to `taps.TapChecker`; `engine_hooks.replay_taps`, `taps` command, `record --tap-internal`, header `tap_internal`. New module `wilcoatc/replay/taps.py`. Replay, golden, `Cursor` ignore `tap` items.
+- Tests `TapsHI33`. Synthetic golden unchanged; S0 unchanged (no taps: the tool says so, exit 2).
+- Stage 1 complete. What it did NOT do (all stage 2, `docs/SEAM_AUDIT.md` section 8.3): every other class-B member, the raw DLL tier, a fake DLL, `simwatch.user_object_id`.
+

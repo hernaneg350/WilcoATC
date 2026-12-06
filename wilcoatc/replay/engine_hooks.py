@@ -46,7 +46,7 @@ from typing import Any
 
 from . import boundary as B
 from . import clock as C
-from . import core, seeding, shutdown
+from . import core, seeding, shutdown, taps as T
 from .codec import decode, encode
 from .fileformat import Recording, open_for_write, read_file
 from .recorder import Recorder
@@ -201,6 +201,7 @@ class Hooks:
         self.seed = 0
         self.workers: list = []             # replay: started, not yet run
         self.cursor: core.Cursor | None = None
+        self.tap_check = None               # replay: T.TapChecker (taps command)
 
     def patch(self, owner, name, new):
         old = owner.__dict__[name] if isinstance(owner, type) \
@@ -592,7 +593,11 @@ def run_worker(item, cursor):
 # ---------------------------------------------------------------------------
 
 
-def wrap_record_boundaries(engine, rec, seam: int = SEAM):
+def wrap_record_boundaries(engine, rec, seam: int = SEAM,
+                           tap_internal: bool = False):
+    """``tap_internal`` (HI-33): the members that run for real at this seam
+    are also written as ``tap`` items, to be compared with a replay's answers
+    (``python -m wilcoatc.replay taps``)."""
     swapped: dict[int, Any] = {}
     for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
@@ -603,8 +608,10 @@ def wrap_record_boundaries(engine, rec, seam: int = SEAM):
             method = getattr(real, name, None)
             if callable(method):
                 setattr(real, name, _guarded(method))
+        tq, _tc, tp = _members(real, RUN_REAL.get(attr, ())
+                               if tap_internal and int(seam) >= 2 else (), ())
         proxy = B.BoundaryProxy(real, attr, rec, queries=q, commands=c,
-                                props=p, quiet=_quiet)
+                                props=p, quiet=_quiet, taps=tq, tap_props=tp)
         swapped[id(real)] = proxy
         setattr(engine, attr, proxy)
     for attr, props in DEVICES.items():
@@ -1226,7 +1233,7 @@ def config_snapshot(config) -> dict:
 
 
 def make_header(engine, *, seed: int, serialize: bool, extra=None,
-                seam: int = SEAM) -> dict:
+                seam: int = SEAM, tap_internal: bool = False) -> dict:
     navdb = getattr(engine, "navdb", None)
     path = getattr(navdb, "path", None)
     try:
@@ -1258,6 +1265,8 @@ def make_header(engine, *, seed: int, serialize: bool, extra=None,
         "platform": platform.platform(),
         "utc_offset_s": -(__import__("time").timezone),
     }
+    if tap_internal:
+        head["tap_internal"] = True
     head.update(extra or {})
     return head
 
@@ -1283,7 +1292,8 @@ def _source_kind(source) -> str:
 
 
 def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
-                    wall=None, extra=None, seam: int = SEAM) -> Recorder:
+                    wall=None, extra=None, seam: int = SEAM,
+                    tap_internal: bool = False) -> Recorder:
     """Called once the engine exists. ``out`` is a path or a text stream."""
     seed = seeding.force_seed(None, seed)
     stream = open_for_write(out) \
@@ -1295,14 +1305,15 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     if wall:
         kw["wall"] = wall
     rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,
-                                       extra=extra, seam=seam),
+                                       extra=extra, seam=seam,
+                                       tap_internal=tap_internal),
                    serialize=serialize,
                    flag_ambient=True, sync_flush=gz, **kw)
     H.rec = rec
     H.mode = "record"
     _recording["started"] = True
     _recording["engine"] = engine
-    wrap_record_boundaries(engine, rec, seam=seam)
+    wrap_record_boundaries(engine, rec, seam=seam, tap_internal=tap_internal)
     _recording["stream"] = stream if stream is not out else None
     return rec
 
@@ -1354,7 +1365,8 @@ def record_run(out, run, **install_kw) -> int:
 
 
 def install_record(out, *, serialize=True, seed=None, clock_fns=None,
-                   header_extra=None, seam: int = SEAM):
+                   header_extra=None, seam: int = SEAM,
+                   tap_internal: bool = False):
     """Patch everything for recording. The recorder itself is created when the
     first Engine finishes ``__init__`` (its header needs the config).
 
@@ -1384,7 +1396,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
             mono, wall = clock_fns or (None, None)
             start_recording(self, out, serialize=serialize, seed=seed,
                             mono=mono, wall=wall, extra=header_extra,
-                            seam=seam)
+                            seam=seam, tap_internal=tap_internal)
 
     H.patch(Engine, "__init__", init)
     atexit.register(close_recording)
@@ -1669,15 +1681,20 @@ def build_headless_engine(config, navdb, *, cursor=None, header=None,
     return engine
 
 
-def wrap_replay_boundaries(engine, cursor, out, seam: int = SEAM):
+def wrap_replay_boundaries(engine, cursor, out, seam: int = SEAM, tap=None):
+    """``tap``: the ``taps`` command's checker; the run-real members then
+    report each answer to it (``None``: nothing is observed)."""
     swapped: dict[int, Any] = {}
     for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
         if real is None:
             continue
         q, c, p = _members(real, queries, commands)
+        tq, _tc, tp = _members(real, RUN_REAL.get(attr, ())
+                               if int(seam) >= 2 else (), ())
         stub = B.BoundaryStub(attr, cursor, out, queries=q, commands=c,
-                              props=p, target=real)
+                              props=p, target=real, taps=tq, tap_props=tp,
+                              tap=tap)
         swapped[id(real)] = stub
         setattr(engine, attr, stub)
     _fix_aliases(engine, swapped)
@@ -1730,7 +1747,7 @@ class Replayer:
         engine.source = FakeSource(cursor, rec, hdr)
         # A file with no ``seam`` is seam 1: strict old behaviour (HI-32).
         wrap_replay_boundaries(engine, cursor, rec,
-                               seam=int(hdr.get("seam", 1)))
+                               seam=int(hdr.get("seam", 1)), tap=H.tap_check)
         self.engine = engine
         H.rec = rec
 
@@ -1834,6 +1851,29 @@ def replay_file(path, navdb=None) -> Recording:
     return Replayer(rec, dest).run()
 
 
+def replay_taps(rec: Recording, navdb=None) -> "T.TapReport":
+    """Replay ``rec`` and compare what its run-real members answer with the
+    ``tap`` items the recording holds (HI-33). A replay that stops early
+    (Divergence) still reports the taps compared up to that point."""
+    checker = T.TapChecker(rec.items)
+    H.tap_check = checker
+    try:
+        src = navdb or rec.header.get("navdb", {}).get("path")
+        if not src or not Path(src).exists():
+            raise FileNotFoundError(
+                f"nav database {src!r} not found; pass --navdb")
+        dest = prepare_data_dir(src)
+        try:
+            Replayer(rec, dest).run()
+        except core.Divergence as exc:
+            checker.report.replay_error = str(exc)
+    finally:
+        H.tap_check = None
+    report = checker.finish() if not checker.report.replay_error else \
+        checker.report
+    return report
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1844,13 +1884,18 @@ def main(cmd, rest, *, serialize=True) -> int:
     p = argparse.ArgumentParser(prog=f"python -m wilcoatc.replay {cmd}")
     if cmd == "record":
         p.add_argument("-o", "--out", default="session.wreplay")
+        p.add_argument("--tap-internal", action="store_true",
+                       help="also record, as `tap` items, the answers of the "
+                            "members replay runs for real, to compare them "
+                            "later (python -m wilcoatc.replay taps FILE)")
         p.add_argument("app", nargs=argparse.REMAINDER,
                        help="arguments for the wilcoatc CLI, after --")
         a = p.parse_args(rest)
         app = [x for x in a.app if x != "--"]
         from .. import cli
         _recording.pop("started", None)
-        undo = install_record(a.out, serialize=serialize)
+        undo = install_record(a.out, serialize=serialize,
+                              tap_internal=a.tap_internal)
         started = False
         try:
             code = record_run(a.out, lambda: cli.main(app))
@@ -1884,6 +1929,18 @@ def main(cmd, rest, *, serialize=True) -> int:
         else:
             print(f"replayed: {len(lines)} outbound items")
         return 0
+    if cmd == "taps":
+        p.add_argument("recording")
+        p.add_argument("--navdb", default="")
+        a = p.parse_args(rest)
+        rec = read_file(a.recording)
+        if not any(i.get("kind") == "tap" for i in rec.items):
+            print("no `tap` items in this recording (record with "
+                  "--tap-internal, seam 2)", file=sys.stderr)
+            return 2
+        report = replay_taps(rec, a.navdb or None)
+        print(report.render())
+        return 0 if report.ok else 1
     if cmd == "synth":
         from . import scenario
         return scenario.main(rest, serialize=serialize)

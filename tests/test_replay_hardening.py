@@ -861,6 +861,166 @@ class SeamHI32(unittest.TestCase):
                 self.assertTrue(hasattr(getattr(engine, attr), name))
 
 
+@need_engine
+class TapsHI33(unittest.TestCase):
+    """HI-33: ``record --tap-internal`` writes the answers of the members
+    replay runs for real as ``tap`` items (ignored by replay and the golden);
+    ``python -m wilcoatc.replay taps FILE`` replays and reports the first
+    answer that differs from its tap."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plain, cls.db = scenario.record(None)
+        cls.tapped, cls.db_t = scenario.record(None, tap_internal=True)
+
+    def taps_of(self, rec):
+        return [i for i in rec.items if i["kind"] == "tap"]
+
+    def test_taps_are_off_by_default_and_recorded_on_request(self):
+        self.assertEqual(self.taps_of(self.plain), [])
+        self.assertNotIn("tap_internal", self.plain.header)
+        taps = self.taps_of(self.tapped)
+        self.assertTrue(self.tapped.header["tap_internal"])
+        self.assertGreater(len(taps), 10)
+        self.assertEqual({(t["o"], t["m"]) for t in taps},
+                         {("online", "@enabled")})
+        self.assertTrue(all(t["dir"] == "ctl" for t in taps))
+        # One tap per call that seam 1 recorded as a feed.
+        old, _ = scenario.record(None, seam=1)
+        self.assertEqual(len(taps), feed_count(old, "online", "@enabled"))
+
+    def test_taps_change_nothing_else(self):
+        a = [i for i in self.tapped.items if i["kind"] != "tap"]
+        self.assertEqual(N.normalise(self.tapped), N.normalise(self.plain))
+        self.assertEqual(len(a), len(self.plain.items))
+        # Replay ignores them: same outputs, same answers.
+        run = replay_of(self.tapped, self.db_t)
+        self.assertEqual(N.normalise(run), N.normalise(self.tapped))
+
+    def test_the_tool_finds_nothing_in_a_faithful_recording(self):
+        report = EH.replay_taps(self.tapped, self.db_t)
+        self.assertTrue(report.ok, report.render())
+        self.assertEqual(report.compared, len(self.taps_of(self.tapped)))
+        self.assertIn("all equal", report.render())
+
+    def test_a_corrupted_tap_is_the_first_difference(self):
+        import copy
+        rec = copy.deepcopy(self.tapped)
+        taps = self.taps_of(rec)
+        victim = taps[7]
+        self.assertIs(victim["result"], False)
+        victim["result"] = True
+        later = taps[12]
+        later["result"] = True
+        report = EH.replay_taps(rec, self.db_t)
+        self.assertFalse(report.ok)
+        self.assertEqual(len(report.problems), 2)
+        self.assertEqual(report.problems[0]["seq"], victim["seq"])
+        text = report.render()
+        self.assertIn(f"tap seq {victim['seq']}", text)
+        self.assertIn("online.@enabled", text)
+        self.assertIn("1 more difference", text)
+
+    def test_a_tap_that_replay_never_asks_for_is_reported(self):
+        import copy
+        rec = copy.deepcopy(self.tapped)
+        extra = dict(self.taps_of(rec)[-1])
+        extra["seq"] = rec.items[-1]["seq"] + 1
+        rec.items.append(extra)
+        report = EH.replay_taps(rec, self.db_t)
+        self.assertFalse(report.ok)
+        self.assertIn("replay never asked for it", report.render())
+
+    def test_ambient_taps_are_not_compared(self):
+        import copy
+        rec = copy.deepcopy(self.tapped)
+        t = dict(self.taps_of(rec)[3])
+        t.update(amb=True, result=True, seq=rec.items[-1]["seq"] + 1)
+        rec.items.append(t)             # would differ, but nobody replays it
+        report = EH.replay_taps(rec, self.db_t)
+        self.assertTrue(report.ok, report.render())
+        self.assertEqual(report.ambient, 1)
+
+    def _run(self, path, *args):
+        import subprocess
+        env = dict(os.environ, PYTHONHASHSEED="0")
+        return subprocess.run([sys.executable, "-m", "wilcoatc.replay", "taps",
+                               str(path), *args], cwd=ROOT, env=env,
+                              capture_output=True, text=True, timeout=120)
+
+    def _write(self, rec, path):
+        from wilcoatc.replay.fileformat import Writer
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            w = Writer(fh, rec.header)
+            for item in rec.items:
+                w.write_item(item)
+            w.close({"closed_by": "quit"})
+
+    def test_the_command(self):
+        import copy
+        tmp = Path(tempfile.mkdtemp(prefix="wilcoatc-taps-"))
+        good = tmp / "good.wreplay"
+        self._write(self.tapped, good)
+        r = self._run(good, "--navdb", self.db_t)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("all equal", r.stdout)
+        bad_rec = copy.deepcopy(self.tapped)
+        self.taps_of(bad_rec)[5]["result"] = True
+        bad = tmp / "bad.wreplay"
+        self._write(bad_rec, bad)
+        r = self._run(bad, "--navdb", self.db_t)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("FIRST DIFFERENCE", r.stdout)
+        plain = tmp / "plain.wreplay"
+        self._write(self.plain, plain)
+        r = self._run(plain, "--navdb", self.db)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--tap-internal", r.stderr)
+
+    def test_a_tapped_method_is_recorded_and_checked(self):
+        # simtraffic.has_detailed is a method (online.enabled is a property).
+        engine, _ = fresh_engine()
+        out = io.StringIO()
+        rec = Recorder(out)
+        EH.H.rec = rec
+        self.addCleanup(setattr, EH.H, "rec", None)
+        self.addCleanup(EH.H.uninstall)
+        EH.wrap_record_boundaries(engine, rec, tap_internal=True)
+        want = engine.simtraffic.has_detailed("B738", "DAL")
+        items = items_of(rec, out)
+        self.assertEqual([(i["kind"], i["dir"], i["o"], i["m"], i["args"],
+                           i["result"]) for i in items],
+                         [("tap", "ctl", "simtraffic", "has_detailed",
+                           ["B738", "DAL"], want)])
+        from wilcoatc.replay import taps
+        engine2, _ = fresh_engine()
+        checker = taps.TapChecker(items)
+        EH.wrap_replay_boundaries(engine2, core.Cursor([]),
+                                  Recorder(io.StringIO()), tap=checker)
+        self.assertEqual(engine2.simtraffic.has_detailed("B738", "DAL"), want)
+        self.assertTrue(checker.finish().ok)
+        # A different answer, and a different question, are told apart.
+        items[0]["result"] = not want
+        checker = taps.TapChecker(items)
+        EH.wrap_replay_boundaries(engine2, core.Cursor([]),
+                                  Recorder(io.StringIO()), tap=checker)
+        engine2.simtraffic.has_detailed("B738", "DAL")
+        self.assertIn("answered", checker.finish().problems[0]["text"])
+        checker = taps.TapChecker(items)
+        EH.wrap_replay_boundaries(engine2, core.Cursor([]),
+                                  Recorder(io.StringIO()), tap=checker)
+        engine2.simtraffic.has_detailed("A320", "DAL")
+        self.assertIn("different question", checker.finish().problems[0]["text"])
+
+    def test_a_recording_with_taps_validates_and_inspects(self):
+        from wilcoatc.replay import cli
+        tmp = Path(tempfile.mkdtemp(prefix="wilcoatc-taps-"))
+        path = tmp / "t.wreplay"
+        self._write(self.tapped, path)
+        self.assertEqual(cli.main(["validate", str(path)]), 0)
+        self.assertEqual(cli.main(["inspect", str(path)]), 0)
+
+
 def prelude_state(d):
     d.state(latitude=40.004, longitude=-99.998, altitude_ft=1000.0,
             altitude_agl_ft=0.0, on_ground=True, com1_active=121.8,
