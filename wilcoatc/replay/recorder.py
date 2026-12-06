@@ -32,6 +32,10 @@ _real_monotonic = _time.monotonic
 _real_time = _time.time
 
 
+class UnitBusy(Exception):
+    """A unit was asked for without waiting and another one is running."""
+
+
 class Recorder:
     def __init__(self, stream, header: dict | None = None, *,
                  serialize: bool = True, flag_ambient: bool = False,
@@ -95,9 +99,11 @@ class Recorder:
     # -- units ---------------------------------------------------------
 
     @contextlib.contextmanager
-    def unit(self, name: str, **fields: Any):
+    def unit(self, name: str, *, _nowait: bool = False, **fields: Any):
         """One logical unit of engine work. Re-entrant: only the outermost
-        unit on a thread is recorded."""
+        unit on a thread is recorded. ``_nowait`` (HI-38): raise
+        :class:`UnitBusy` instead of waiting when another unit is running,
+        for a caller that must not block (the panel's event loop)."""
         depth = getattr(self._local, "depth", 0)
         if depth:
             self._local.depth = depth + 1
@@ -107,7 +113,11 @@ class Recorder:
                 self._local.depth = depth
             return
         if self.serialize:
-            self.unit_lock.acquire()
+            if _nowait:
+                if not self.unit_lock.acquire(blocking=False):
+                    raise UnitBusy(name)
+            else:
+                self.unit_lock.acquire()
         try:
             with self._lock:
                 self._unit_ids += 1

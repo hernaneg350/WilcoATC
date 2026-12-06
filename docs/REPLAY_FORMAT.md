@@ -119,7 +119,7 @@ rounded to 3 places).
 
 ## Behaviour changes when recording/replay is enabled
 1. unit lock: each tick, entry-point call, pilot call and worker body is
-   atomic (`--no-serialize` disables it; overlaps are then only flagged);
+   atomic (`--no-serialize` disables it; overlaps are then only flagged); the panel's polled reads (`weather_for`, `atis_for`) do not wait for it on the event-loop thread (HI-38);
 2. `hash()` shim in atc.traffic and atc.live (process-independent hash);
 3. randomness: global `random` seeded from a fresh recorded seed; an unseeded
    `random.Random()` in atc.centre_traffic / atc.traffic / atc.handling gets a

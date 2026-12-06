@@ -29,6 +29,7 @@ Behaviour changes while recording (also in docs/REPLAY_FORMAT.md):
 from __future__ import annotations
 
 import atexit
+import asyncio
 import contextlib
 import dataclasses
 import functools
@@ -49,7 +50,7 @@ from . import clock as C
 from . import core, seeding, shutdown
 from .codec import decode, encode
 from .fileformat import Recording, open_for_write, read_file
-from .recorder import Recorder
+from .recorder import Recorder, UnitBusy
 
 # ---------------------------------------------------------------------------
 # what is wrapped
@@ -68,6 +69,15 @@ ENTRY_POINTS = ("start", "play_atis", "set_radio", "swap_radio", "set_squawk",
                 # them from its own thread every ~0.4 s, so each call is a
                 # unit and replay makes the same call at the same position.
                 "weather_for", "atis_for")
+
+#: Entry points the panel POLLS from its asyncio event loop (``snapshot()``,
+#: every 0.4 s, ``web/server.py:2153``). A unit holds the unit lock for as long
+#: as it runs, and a tick can run for 20 s or more (a slow simulator call, a
+#: speech synthesis), so waiting for it froze the event loop and the in-game
+#: panel lost its connection (HI-38). On the loop thread these do not wait:
+#: when another unit is running the last result is returned and nothing is
+#: recorded, which replay reproduces because nothing happened.
+PANEL_POLLED = ("weather_for", "atis_for")
 
 #: The label of the worker thread ``Engine.end_transmission`` starts for a
 #: spoken call (engine.py:2804). Replay does not run ``end_transmission``; it
@@ -289,6 +299,7 @@ class Hooks:
         self.workers: list = []             # replay: started, not yet run
         self.cursor: core.Cursor | None = None
         self.msfs = None                    # seam 3: the stand-in simulator
+        self.panel_cache: dict = {}         # HI-38: last result of a polled read
 
     def patch(self, owner, name, new):
         old = owner.__dict__[name] if isinstance(owner, type) \
@@ -300,6 +311,7 @@ class Hooks:
         for owner, name, old in reversed(self.undo):
             setattr(owner, name, old)
         self.undo.clear()
+        self.panel_cache.clear()
 
 
 H = Hooks()
@@ -396,6 +408,19 @@ def _bind(orig, self, args, kwargs):
     return values
 
 
+def _on_event_loop() -> bool:
+    """Whether the calling thread is running an asyncio event loop (the
+    panel's): a thread that must never wait for a tick."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+_MISSING = object()
+
+
 def install_drivers():
     from ..engine import Engine
 
@@ -403,15 +428,13 @@ def install_drivers():
         orig = getattr(Engine, name)
 
         def make(name, orig):
-            @functools.wraps(orig)
-            def wrapper(self, *args, **kwargs):
-                rec = H.rec
-                if rec is None:
-                    return orig(self, *args, **kwargs)
-                with rec.unit(name, args=list(args),
-                              kwargs=kwargs or None) as outermost:
+            polled = name in PANEL_POLLED
+
+            def run(self, rec, args, kwargs, nowait):
+                with rec.unit(name, args=list(args), kwargs=kwargs or None,
+                              _nowait=nowait) as outermost:
                     try:
-                        return orig(self, *args, **kwargs)
+                        result = orig(self, *args, **kwargs)
                     except Exception as exc:
                         # The caller (the panel) gets it; replay re-creates
                         # the same item so a changed failure is a diff.
@@ -419,6 +442,28 @@ def install_drivers():
                             rec.emit("out", "entry_exc", name=name,
                                      exc=f"{type(exc).__name__}: {exc}")
                         raise
+                    if polled:
+                        try:
+                            H.panel_cache[(name, repr(args), repr(kwargs))] = result
+                        except Exception:
+                            pass
+                    return result
+
+            @functools.wraps(orig)
+            def wrapper(self, *args, **kwargs):
+                rec = H.rec
+                if rec is None:
+                    return orig(self, *args, **kwargs)
+                if polled and _on_event_loop():
+                    try:
+                        return run(self, rec, args, kwargs, True)
+                    except UnitBusy:
+                        cached = H.panel_cache.get(
+                            (name, repr(args), repr(kwargs)), _MISSING)
+                        if cached is not _MISSING:
+                            return cached
+                        # Nothing to show yet (the first poll): wait once.
+                return run(self, rec, args, kwargs, False)
             return wrapper
         H.patch(Engine, name, make(name, orig))
 
