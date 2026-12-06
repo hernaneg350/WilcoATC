@@ -63,6 +63,7 @@ If the harness changes again, this commit is updated here first (tech lead), and
    * `logs\` (the program's own logs; keep them too)
 5. MSFS 2024 running, SimConnect available. Do NOT start GSX unless a scenario says so. Close other add-ons that
    inject traffic (FSLTL, AIG) unless the scenario asks for the simulator's own AI.
+   No FSLTL fleet and no custom AI livery packs for ANY recording: replay cannot reproduce them (user decision 2026-12-06, the gap is accepted; replay prints a warning when the recorded FSLTL answer is non-empty).
 
 ## 3. The ritual for EVERY recording
 
