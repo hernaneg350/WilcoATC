@@ -23,7 +23,7 @@ Settled by the user (applied throughout both files):
    `:1673` `region_for` in the SVFR conditions) the scenarios say "observe, do not assert wording" and record only the structure
    (intent, instruction kind, readback items). ICAO/FAA differences are not analysed further (user decision).
 3. Input: MIC (push to talk) is the default for every scenario, to catch unexpected dialogue. The recording stores the recognised text
-   as an `stt` item (the harness stores no audio, `engine_hooks.py:982` passes `audio=None`); replay uses the recorded transcript.
+   as an `stt` item (the harness stores no audio, `engine_hooks.py:1884` passes `audio=None`); replay uses the recorded transcript.
    Typed input only for W1 (exact readback timing matters, see W1).
 4a. Time of day: several scenarios have a real-clock daylight requirement (listed as `Time requirement` in each scenario's preconditions). The simulator's time and weather do not count.
 4. ADS-B OFF in every scenario. VATSIM off. LLM off. Panel traffic buttons (spawn on runway, GSX vehicles toggle, debug triggers) must
@@ -213,7 +213,7 @@ a clearance narrows this (`required_items`), a corrected readback narrows it fur
 ### 2.2 Input and config
 
 Default for every scenario except W1: MIC with push to talk, to catch unexpected dialogue. The recording then holds an `stt` item for
-each call (the recognised text; the harness stores no audio, `engine_hooks.py:982` passes `audio=None`), followed by the engine's handling
+each call (the recognised text; the harness stores no audio, `engine_hooks.py:1884` passes `audio=None`), followed by the engine's handling
 of that text; replay uses the recorded transcript, not a recogniser. The recogniser's mistakes are therefore part of the golden: the
 verifier (V0.5) checks that each `stt` text says what the scenario's intent says, and a mis-recognised call is re-spoken, not edited.
 Typed input only for W1: its checks are clocks measured in seconds from the transmission, and typing makes the moment of the call exact
@@ -1069,7 +1069,7 @@ Verify (0.4), besides V0:
    `decision clearance` has `minutes_from rate`; the instruction's `values` hold the altitude and the squawk and no 33000 (the expect clause is not a readback item). List every other `tx`
    that contains that level: none is expected; each one found is a finding, read against `controller.py:4211-4222`. The departure `decision climb event check_in` has `step_ft` at or below 17000.
    The aeroplane never goes above the level it was given (the flight is 17 nm).
-3. The crew, from the `ui` items the harness records from `Engine.emit` (`engine_hooks.py:218`: fields `ev`, `text`, `speaker`): `ev == "crew"` items exist in these windows, in order: boarding (engines running, before the first
+3. The crew, from the `ui` items the harness records from `Engine.emit` (`engine_hooks.py:348-351`: fields `ev`, `text`, `speaker`): `ev == "crew"` items exist in these windows, in order: boarding (engines running, before the first
    brake release); doors and pushback (after the brake release); taxi and safety briefing (above 5 kt); cabin secure (holding short); takeoff callouts; approach (cabin ready, approach checklist, 1000 and 500);
    touchdown and landed; taxi-in; parked and disembark. A missing one is first looked up in the crew log (`CREW.write`, `crew.py:1505-1510`) for its refusal reason before it is called a failure.
    A `touchdown` item exists (airliner only, `crew.py:750-752`). Record the order of the crew items against the `phase` of the `pilot` rows and note any cue whose position looks wrong.
@@ -1173,11 +1173,11 @@ Plan items other than H1 to H10, and who protects them:
 ## 6. What could NOT be covered by a user-recordable scenario
 
 1. Mid-session config changes (the traffic toggle H9 `engine.py:3523-3537`; realism switches; `/flight`; Settings; `POST /api/flight`).
-   The harness records the config once, in the header (`engine_hooks.py:591`); `web/server.py:1181-1196` and `cli.py:1666-1678`
+   The harness records the config once, in the header (`engine_hooks.py:1322`); `web/server.py:1181-1196` and `cli.py:1666-1678`
    mutate the live config with no recorded event, so a replay never makes the change. The plan's 4.9 "Traffic on/off ... TrafficEnabled/
    TrafficDisabled" cannot be checked against a recording. Stand-in: synthetic S-TOGGLE (section 7), which is script-based, not replayed.
 2. ADS-B live traffic: `adsb.LiveFeedThread` (`engine.py:1445-1456`) is a thread of its own, not a recorded boundary (`BOUNDARIES`,
-   `engine_hooks.py:72-104`); a replay would start the real network thread. Not recordable into a faithful golden.
+   `engine_hooks.py:84-120`); a replay would start the real network thread. Not recordable into a faithful golden.
 3. VATSIM: `online` is a recorded boundary, but a human controller on your frequency cannot be arranged. The `self.human` branch
    (`engine.py:2978-2987`) is uncovered. (The plan keeps it in the engine.)
 4. Panel buttons that are not entry points: `spawn_on_runway`, the traffic debug triggers, `use_gsx_vehicles` (`engine.py:2178,2213-2232,2200`).
@@ -1201,7 +1201,7 @@ Plan items other than H1 to H10, and who protects them:
 10. Invented traffic replay determinism and timing control are unproven (see sections 1 and W2/W4). The seed-search method adds an untested risk:
     how often a replay diverges when `traffic.seed` is changed.
 11. Spoken input path (`stt`): now the default for every scenario but W1, and the harness has not run it on Windows (`docs/REPLAY_FORMAT.md:149-179`).
-    The recording keeps the recognised text, not the audio (`engine_hooks.py:982`), so a recogniser mistake is frozen into the golden; replay itself
+    The recording keeps the recognised text, not the audio (`engine_hooks.py:1884`), so a recogniser mistake is frozen into the golden; replay itself
     does not exercise the recogniser.
 12. Profile and aircraft-type paths no scenario reaches (all scenarios but A1 are a C172; A1 is one medium airliner; section 5.4):
     * the 35000 ft default cruise level and the "heavy" or "super" wake suffix on the callsign (`controller.py:4668`, `phraseology.py:132-139`): they need a heavy

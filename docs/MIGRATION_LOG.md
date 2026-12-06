@@ -334,3 +334,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Recording commit in `RECORDING_GUIDE.md` section 1 is now `2c38c59`.
 
 - Decision (user, 2026-12-06): accept the FSLTL / AI-livery gap in seam 3 replay. No FSLTL fleet or custom AI livery packs for any recording (added to `RECORDING_GUIDE.md` section 2, step 5). `livery_of` and `livery_matches` stay recorded; `title_of` and the swap members run for real, as the stage 2 agent split them.
+
+- Scenario docs: citations into `wilcoatc/replay/engine_hooks.py` and `replay/cli.py` re-pointed to the current lines (audio=None `engine_hooks.py:1884`, header navdb sha `:1322`, BOUNDARIES `:84-120`, ui emit `:348-351`, re-exec `replay/cli.py:75`). Citations into legacy files are unchanged and still valid (the legacy diff against v2.0.0 is empty). The only commit named as the recording base is `2c38c59` (guide section 1).
