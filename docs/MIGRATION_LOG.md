@@ -326,3 +326,9 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 
 ### [HARNESS] HI-36 validate says the seam; docs (2026-12-06, stage 2, commit 3 of 3)
 - `validate` prints the seam and, for seam 3, the happy-path line. `docs/SEAM_AUDIT.md` section 9 (per-member outcome, measurements, what is not verified) and `docs/REPLAY_FORMAT.md` (seam 3, the mock, the assumption) added. Synthetic golden unchanged; no legacy file touched.
+
+### [HARNESS] Seam stage 2 done (2026-12-06, commits 48b7e6e, 8e53377, 2c38c59; subagent, verified by the tech lead)
+- Verified by the tech lead: HEAD `2c38c59`, 181 tests OK, tree clean, legacy diff empty, no trailers, no tap code (`git grep` finds only history entries in docs).
+- HI-34 `fakemsfs.py`: happy-path MSFS mock (instant success, counter ids, no latency or refusals, unsupported calls raise). HI-35: seam 3, the simulator-side classes (`simtraffic`, `simvehicles`, `simdoors`, `simsystems`, `servicepoints`, `simwatch` incl. `user_object_id`) run for real in replay against the mock; their `cmd` outputs are still compared. Real-world data (facilities, taxiway layouts, GSX, livery and ground-vehicle enumerations, MSFS-measured values) stays recorded. HI-36: `validate` names the seam and the happy-path assumption. Synthetic flight: feeds 18,469 / 17,682 / 12,962 at seam 1 / 2 / 3; S0 estimate (not re-recorded): 36.3% of items, 27.2% of bytes are feeds of moved members.
+- Not verified: the mock against the real SimConnect library or MSFS; any real seam 3 recording; Windows. Open: FSLTL table and AI liveries are not reproduced in replay (replay warns when the recorded FSLTL answer is non-empty).
+- Recording commit in `RECORDING_GUIDE.md` section 1 is now `2c38c59`.
