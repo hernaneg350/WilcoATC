@@ -61,6 +61,11 @@ def _same(recorded: Any, live: Any) -> bool:
     return _close(recorded, json.loads(dumps(encode(live))))
 
 
+def _tick_of(item: dict) -> str:
+    """", tick N" for a divergence message, when the item says which tick."""
+    return f", tick {item['tk']}" if "tk" in item else ""
+
+
 class Cursor:
     """Position in the inbound stream."""
 
@@ -131,7 +136,7 @@ class Cursor:
         if bad:
             raise self.fail(
                 f"engine asked for {kind} {match}; recording (seq "
-                f"{item['seq']}) has {item['kind']} "
+                f"{item['seq']}{_tick_of(item)}) has {item['kind']} "
                 f"{ {k: item.get(k) for k in match} }", item, match)
         self.pos += 1
         if self.observer is not None:

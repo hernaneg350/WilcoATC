@@ -27,8 +27,8 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
   behaviour, kept for old files); the engine layer
   adds config (api key redacted), plan/route, nav.sqlite sha256, seeds,
   PYTHONHASHSEED status (`hash_unpinned` flag), initial state, versions.
-* item: `{"seq","t","tw","dir","kind", ...}`; `seq` is gap-free from 0 and file
-  order is seq order; `t`/`tw` are monotonic/wall seconds since start;
+* item: `{"seq","t","tw","tk","tm","dir","kind", ...}`; `seq` is gap-free from 0 and file
+  order is seq order; `t`/`tw` are monotonic/wall seconds since start; `tk`/`tm` (HI-39, new, optional) are the ordinal of the last `tick` unit begun (0 before the first) and the milliseconds since it began, from a finer clock than `t` in a real recording (`header.time_model`). `time.monotonic` on Windows moves in steps of about 15.6 ms (in the S0b recording the smallest step between two different `t` values is 15 to 16 ms), so `t` cannot tell apart items a few ms apart; `tm` can. Replay still sets its clock from `t`, because `t` is what the engine's own `time.monotonic()` returned; `tk`/`tm` are for ordering and diagnostics (divergence messages name the tick) and are ignored by goldens;
   `dir` is `in` (engine receives), `out` (engine emits) or `ctl`.
   `overlap:[unit ids]` marks an item captured while another thread's unit was
   open (only with `--no-serialize`). `amb:true` (engine recordings only, new,
@@ -36,7 +36,7 @@ JSON Lines, UTF-8, `\n`. Line 1 header, then items, then a footer.
   with no unit open (panel, push-to-talk, SimConnect callback). It stays in the
   file as evidence; replay does not wait for it (inbound) and `normalise`
   leaves it out of the golden (outbound); `inspect` lists it as ambient.
-* footer: `{"type":"footer","items":N,"sha256":...,"closed_by":...}`; `closed_by` (HI-29) says how the recorder ended: `quit`, `sigint`, `sigterm`, `sigbreak`, `console_close`, `logoff`, `shutdown`, `stop_file`, `atexit`, `error`, or `finalize` (a truncated file closed by `python -m wilcoatc.replay finalize`, into a new file). A footer without it was not written by the recorder (hand-made or older format); `validate` says so. sha256 over the item
+* footer: `{"type":"footer","items":N,"sha256":...,"ticks":N,"closed_by":...}`; `ticks` (HI-39) is the number of tick units; `closed_by` (HI-29) says how the recorder ended: `quit`, `sigint`, `sigterm`, `sigbreak`, `console_close`, `logoff`, `shutdown`, `stop_file`, `atexit`, `error`, or `finalize` (a truncated file closed by `python -m wilcoatc.replay finalize`, into a new file). A footer without it was not written by the recorder (hand-made or older format); `validate` says so. sha256 over the item
   lines. Missing footer = truncated (readable, reported incomplete). Optional
   extra keys (engine recordings): `source_kind_final`, `sim_attached_final` (the
   source held at close; the header's `source_kind`/`sim_attached` are the

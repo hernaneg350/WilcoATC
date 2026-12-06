@@ -380,3 +380,8 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 ### [HARNESS] HI-38 the panel no longer freezes during a long tick (2026-12-06)
 - User report: the in-game panel disconnected in the recorded version. Cause and fix in the HI-38 row of `HARNESS_ISSUES.md`. Tests `tests/test_replay_panel_nonblocking.py` (3); with `PANEL_POLLED` emptied the event-loop test fails (the call stays blocked), with the fix it passes. 192 tests OK expected.
 - Not verified in MSFS or on Windows. Still open: click handlers on the loop thread that call other entry points.
+
+### [HARNESS] HI-39 tick id and millisecond offset on every item (2026-12-06)
+- User decision: use the tick id plus an offset, and keep the timestamps. `Recorder` adds `tk` and `tm` (a finer clock, `perf_counter`, in a real recording; the injected clock otherwise, so replays stay reproducible), `header.time_model`, `footer.ticks`; `validate` prints `ticks:`; `Divergence` messages name the tick; `normalise` ignores `tk`/`tm`. Tests `tests/test_replay_tick_ids.py` (5). 197 tests OK expected.
+- Decision made by the tech lead, to be confirmed: the replay clock still follows `t`, not `tk`/`tm`, because the engine saw the quantised monotonic clock; a finer replay clock would show the engine times it never saw.
+- Old recordings (no `tk`/`tm`) replay as before.

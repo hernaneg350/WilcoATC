@@ -30,6 +30,7 @@ from .fileformat import Writer, make_header
 # changes the recorder's own stamps.
 _real_monotonic = _time.monotonic
 _real_time = _time.time
+_real_perf = _time.perf_counter
 
 
 class UnitBusy(Exception):
@@ -41,13 +42,28 @@ class Recorder:
                  serialize: bool = True, flag_ambient: bool = False,
                  sync_flush: bool = False,
                  mono: Callable[[], float] = _real_monotonic,
-                 wall: Callable[[], float] = _real_time):
+                 wall: Callable[[], float] = _real_time,
+                 fine: Callable[[], float] | None = None):
         self._mono = mono
         self._wall = wall
         self._mono0 = mono()
         self._wall0 = wall()
+        # HI-39: every item says which tick it belongs to (``tk``) and how
+        # many milliseconds into it it was recorded (``tm``), besides ``t``
+        # and ``tw``. ``fine`` is a clock finer than ``mono`` for ``tm``:
+        # on Windows ``time.monotonic`` moves in steps of 15.6 ms, so ``t``
+        # cannot tell two items apart that are a few ms apart. Without
+        # ``fine`` (a virtual clock, a replay's own recorder) ``tm`` comes
+        # from ``mono`` and is as reproducible as it.
+        self._fine = fine or mono
+        self._tick = 0
+        self._tick_fine0 = self._fine()
         head = make_header(wall_start=self._wall0, mono_start=self._mono0,
-                           serialize=bool(serialize), **(header or {}))
+                           serialize=bool(serialize),
+                           time_model={"tick": "tk: ordinal of the last tick "
+                                       "unit begun; tm: ms since it began",
+                                       "tm_clock": "fine" if fine else "mono"},
+                           **(header or {}))
         self.header = head
         self._writer = Writer(stream, head, sync_flush=sync_flush)
         self._lock = threading.Lock()
@@ -77,9 +93,15 @@ class Recorder:
                 return -1
             seq = self._seq
             self._seq += 1
+            now_fine = self._fine()
+            if kind == "unit_begin" and body.get("name") == "tick":
+                self._tick += 1
+                self._tick_fine0 = now_fine
             item = {"seq": seq,
                     "t": round(self._mono() - self._mono0, 6),
                     "tw": round(self._wall() - self._wall0, 6),
+                    "tk": self._tick,
+                    "tm": round((now_fine - self._tick_fine0) * 1000.0, 3),
                     "dir": direction, "kind": kind}
             item.update(body)
             others = sorted(i for i, (th, _n) in self._open_units.items()
@@ -143,7 +165,7 @@ class Recorder:
             if self.closed:
                 return
             self.closed = True
-            self._writer.close(self.footer_extra)
+            self._writer.close(dict(self.footer_extra, ticks=self._tick))
 
     @property
     def count(self) -> int:

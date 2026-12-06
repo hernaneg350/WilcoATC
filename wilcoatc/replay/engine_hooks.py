@@ -41,6 +41,7 @@ import random
 import sys
 import tempfile
 import threading as _real_threading
+import time as _time
 import types
 from pathlib import Path
 from typing import Any
@@ -1432,6 +1433,8 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     kw = {}
     if mono:
         kw["mono"] = mono
+    else:
+        kw["fine"] = _time.perf_counter     # HI-39: finer than monotonic
     if wall:
         kw["wall"] = wall
     rec = Recorder(stream, make_header(engine, seed=seed, serialize=serialize,

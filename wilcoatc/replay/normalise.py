@@ -19,7 +19,7 @@ from typing import Any
 
 from .fileformat import dumps, read_file, Recording
 
-VOLATILE = frozenset({"seq", "t", "tw", "overlap", "at", "time", "session",
+VOLATILE = frozenset({"seq", "t", "tw", "tk", "tm", "overlap", "at", "time", "session",
                       "thread", "threadName", "id", "unit", "created",
                       "duration_ms", "ms"})
 

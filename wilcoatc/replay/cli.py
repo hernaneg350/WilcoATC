@@ -140,6 +140,8 @@ def main(argv=None) -> int:
                 print("replays the simulator-object classes against a "
                       "happy-path MSFS mock (instant success); real latency "
                       "and refusals are not reproduced")
+            if rec.footer.get("ticks") is not None:
+                print(f"ticks: {rec.footer['ticks']}")
             if rec.complete:
                 by = rec.footer.get("closed_by")
                 print(f"closed by: {by}" if by else
