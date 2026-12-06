@@ -540,7 +540,7 @@ class BoundariesHI12(unittest.TestCase):
         EH.H.rec = rec
         self.addCleanup(setattr, EH.H, "rec", None)
         self.addCleanup(EH.H.uninstall)
-        EH.wrap_record_boundaries(engine, rec)
+        EH.wrap_record_boundaries(engine, rec, seam=1)   # every member listed
         recorded = []
         self.run_calls(engine, recorded)
         items = items_of(rec, out)
@@ -549,7 +549,7 @@ class BoundariesHI12(unittest.TestCase):
         engine2, _ = fresh_engine()
         out2 = io.StringIO()
         rec2 = Recorder(out2)
-        EH.wrap_replay_boundaries(engine2, core.Cursor(items), rec2)
+        EH.wrap_replay_boundaries(engine2, core.Cursor(items), rec2, seam=1)
         replayed = []
         self.run_calls(engine2, replayed)
         cmds = [i for i in items if i["kind"] == "cmd"]
@@ -786,7 +786,7 @@ class SeamHI32(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.new, cls.db2 = scenario.record(None)
+        cls.new, cls.db2 = scenario.record(None, seam=2)
         cls.old, cls.db1 = scenario.record(None, seam=1)
 
     def test_the_header_says_which_seam(self):

@@ -25,13 +25,17 @@ from .codec import Rich, decode, encode
 class BoundaryProxy:
     def __init__(self, target: Any, name: str, recorder, *,
                  queries: Iterable[str] = (), commands: Iterable[str] = (),
-                 props: Iterable[str] = (), quiet=None):
+                 props: Iterable[str] = (), quiet=None, after=None):
         # ``quiet``: a callable that says whether a boundary call is already
         # open on this thread. What happens inside one is part of that call
         # (a stubbed ``sync`` that fires ``on_swapped``, which calls another
         # boundary object): replay answers the outer call from the recording
         # and never runs the inside, so the inside is not recorded (HI-06).
         object.__setattr__(self, "_quiet", quiet)
+        # ``after(command, result)``: called once a recorded command has
+        # returned (seam 3, only when a stand-in simulator is attached: the
+        # simulator's answers to it are delivered then, see fakemsfs.py).
+        object.__setattr__(self, "_after", after)
         object.__setattr__(self, "_t", target)
         object.__setattr__(self, "_n", name)
         object.__setattr__(self, "_r", recorder)
@@ -75,6 +79,9 @@ class BoundaryProxy:
                          **packed)
             else:
                 rec.emit("out", "cmd", o=name, m=attr, result=result, **packed)
+                after = object.__getattribute__(self, "_after")
+                if after is not None:
+                    after(attr, result)
             return result
         return call
 
@@ -86,10 +93,22 @@ class FeedError(RuntimeError):
     """A recorded exception re-raised in replay."""
 
 
+class RealRun:
+    """What a replay stub needs to run commands of its target for real (seam
+    3, HI-35). ``guard()`` is a context manager marking "inside a boundary
+    call" (what the record side's ``_guarded`` does), ``quiet()`` says whether
+    one is open on this thread, and ``after(command, result)`` is called when
+    an outermost real command has returned."""
+
+    def __init__(self, guard, quiet, after=None):
+        self.guard, self.quiet, self.after = guard, quiet, after
+
+
 class BoundaryStub:
     def __init__(self, name: str, cursor, out, *, queries: Iterable[str] = (),
                  commands: Iterable[str] = (), props: Iterable[str] = (),
-                 attrs: dict | None = None, target: Any = None):
+                 attrs: dict | None = None, target: Any = None,
+                 real_commands: Iterable[str] = (), run: RealRun | None = None):
         # ``target``: an object that keeps what is not a query, command or
         # prop (plain attributes the engine set on it). Replay never calls its
         # listed methods, so a real one built disabled is harmless.
@@ -100,6 +119,10 @@ class BoundaryStub:
         self._q = frozenset(queries)
         self._c = frozenset(commands)
         self._p = frozenset(props)
+        # Seam 3: these commands call the target (see ``RealRun``); the
+        # others are still answered from the recording.
+        self._real = frozenset(real_commands)
+        self._run = run
         self.__dict__.update(attrs or {})
 
     def __setattr__(self, attr, value):
@@ -112,6 +135,12 @@ class BoundaryStub:
     def __getattr__(self, attr: str):
         if attr.startswith("_"):
             raise AttributeError(attr)
+        if (self._run is not None and self._t is not None
+                and self._run.quiet()):
+            # Inside a command that runs for real: whatever it calls is part
+            # of it, exactly as on the record side (``quiet`` there). Nothing
+            # is recorded and nothing is taken from the recording.
+            return getattr(self._t, attr)
         if attr in self._p:
             return self._cur.answer("feed", o=self._n, m="@" + attr, args=[])["result"]
         if attr in self._q:
@@ -122,6 +151,8 @@ class BoundaryStub:
                     raise FeedError(ans["exc"])
                 return decode(ans.get("result"))
             return query
+        if attr in self._c and attr in self._real and self._t is not None:
+            return self._real_command(attr)
         if attr in self._c:
             def command(*args, **kwargs):
                 recorded = self._cur.peek_out("cmd", self._n, attr)
@@ -142,3 +173,25 @@ class BoundaryStub:
         if self._t is not None:
             return getattr(self._t, attr)
         raise AttributeError(attr)
+
+    def _real_command(self, attr: str):
+        method = getattr(self._t, attr)
+        run = self._run
+
+        def command(*args, **kwargs):
+            packed = {"args": list(args)}
+            if kwargs:
+                packed["kwargs"] = kwargs
+            try:
+                with run.guard():
+                    result = method(*args, **kwargs)
+            except BaseException as exc:
+                self._out.emit("out", "cmd", o=self._n, m=attr,
+                               exc=f"{type(exc).__name__}: {exc}", **packed)
+                raise
+            self._out.emit("out", "cmd", o=self._n, m=attr, result=result,
+                           **packed)
+            if run.after is not None:
+                run.after(attr, result)
+            return result
+        return command

@@ -123,8 +123,11 @@ BOUNDARIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 #: ``seam``. 1 (also: no field) is the original seam: every member of
 #: ``BOUNDARIES`` is a recorded answer and replay serves it. 2 (HI-32): the
 #: members of ``RUN_REAL`` are not recorded and replay runs them for real.
-#: Replay keeps the strict old behaviour for a file with no ``seam``.
-SEAM = 2
+#: 3 (HI-35): the simulator-side classes (``RUN_REAL_3``) run for real in
+#: replay, their commands included, against the happy-path MSFS mock
+#: (``fakemsfs.py``); their answers are not recorded. Replay keeps the strict
+#: old behaviour for a file with no ``seam`` (seam 1) and for seam 2.
+SEAM = 3
 
 #: Members that are class B in docs/SEAM_AUDIT.md (internal bookkeeping) AND
 #: provably safe to run for real in replay today: everything that fills the
@@ -147,14 +150,84 @@ RUN_REAL: dict[str, tuple[str, ...]] = {
 }
 
 
+#: Seam 3 (HI-35), on top of ``RUN_REAL``: the queries of WilcoATC's own
+#: simulator-side classes whose state is produced ONLY by code that runs in
+#: replay (the class's own commands and the dispatch callbacks the mock
+#: delivers) and by the happy-path mock, or by config. Evidence member by
+#: member: docs/SEAM_AUDIT.md section 9. Left recorded on purpose, and why:
+#:   simtraffic.livery_matches, livery_of: functions of the FSLTL table on
+#:     the user's disk and of MSFS's livery enumeration (a private DLL
+#:     session replay stubs to []); real data, not a happy-path event.
+#:   simtraffic.read_position, height_above_ground, resting_pitch: MSFS's own
+#:     measurements (the scenery's ground altitude, the model's static pitch);
+#:     the mock cannot know them (an unwritten variable reads 0.0).
+#:   simvehicles.title_for, listed_gsx, discovering: the list of ground
+#:     vehicles MSFS has installed (private DLL session, a worker thread).
+#:   servicepoints.points, standing: where the doors of each model are; the
+#:     mock answers every model with no points.
+#:   simwatch.count, poll, describe: the world's other aircraft.
+#:   gsx, facilities, simground, simapproaches, simrunways, simfixes: not
+#:     simulator-side classes of this kind, or real world data (unchanged).
+RUN_REAL_3: dict[str, tuple[str, ...]] = {
+    "simtraffic": ("available", "count", "refused", "has", "failed",
+                   "title_of", "level_of", "swapping", "target_level",
+                   "objects_of", "object_id", "drawing", "describe"),
+    "simvehicles": ("available", "refused", "count", "has", "smooth",
+                    "rates", "raised", "describe"),
+    "simdoors": ("available", "is_the_pilot", "can_push", "moving",
+                 "open_now", "phase", "plan", "describe"),
+    "simsystems": ("available", "is_the_pilot", "plan", "describe"),
+    "servicepoints": ("available",),
+    "simwatch": ("available",),
+}
+
+#: Seam 3: the commands of these objects call the real object in replay (and
+#: are still recorded as ``cmd`` outputs and compared). Every command of every
+#: object in ``RUN_REAL_3``; none of them is answered from the recording.
+REAL_COMMANDS: dict[str, tuple[str, ...]] = {
+    attr: BOUNDARIES[attr][1] for attr in RUN_REAL_3}
+
+
 def boundaries_for(seam: int = SEAM) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     """``BOUNDARIES`` as the given seam records and replays it: at seam 2 the
-    ``RUN_REAL`` members are left out (forwarded, never recorded or served)."""
+    ``RUN_REAL`` members are left out (forwarded, never recorded or served),
+    at seam 3 the ``RUN_REAL_3`` members as well."""
     if int(seam) < 2:
         return BOUNDARIES
-    return {attr: (tuple(n for n in queries if n not in RUN_REAL.get(attr, ())),
+    left_out = dict(RUN_REAL)
+    if int(seam) >= 3:
+        for attr, names in RUN_REAL_3.items():
+            left_out[attr] = tuple(left_out.get(attr, ())) + tuple(names)
+    return {attr: (tuple(n for n in queries if n not in left_out.get(attr, ())),
                    commands)
             for attr, (queries, commands) in BOUNDARIES.items()}
+
+
+# ---------------------------------------------------------------------------
+# seam 3: the stand-in simulator
+# ---------------------------------------------------------------------------
+
+
+def _virtual_now() -> float:
+    """The engine's own clock (virtual under the harness): what the engine
+    passes to ``sync`` and friends, and so what the mock is pumped with."""
+    return sys.modules["wilcoatc.engine"].time.monotonic()
+
+
+def _real_run(msfs, attr: str, target) -> "B.RealRun":
+    """How a replay stub (or a recording with a stand-in simulator) runs
+    ``attr``'s commands for real: inside a boundary call, then the mock
+    delivers what the simulator would have answered."""
+    def after(command, result):
+        with _inside_source():
+            if attr == "simwatch" and command == "attach" and result:
+                # The first thing a live ``poll`` does: ask MSFS what aircraft
+                # it has. The mock answers with the pilot's own, whose object
+                # id is how ``user_object_id`` becomes known (the gap found in
+                # stage 1). Real code, real request, mock answer.
+                target.request()
+            msfs.pump(_virtual_now())
+    return B.RealRun(_inside_source, _quiet, after)
 
 
 #: Devices whose status the engine reads (props only). ``play`` etc. are not
@@ -201,6 +274,7 @@ class Hooks:
         self.seed = 0
         self.workers: list = []             # replay: started, not yet run
         self.cursor: core.Cursor | None = None
+        self.msfs = None                    # seam 3: the stand-in simulator
 
     def patch(self, owner, name, new):
         old = owner.__dict__[name] if isinstance(owner, type) \
@@ -592,7 +666,9 @@ def run_worker(item, cursor):
 # ---------------------------------------------------------------------------
 
 
-def wrap_record_boundaries(engine, rec, seam: int = SEAM):
+def wrap_record_boundaries(engine, rec, seam: int = SEAM, msfs=None):
+    """``msfs``: a stand-in simulator (tests, HI-35). A live recording has
+    none: MSFS delivers its own answers and nothing here changes."""
     swapped: dict[int, Any] = {}
     for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
@@ -603,8 +679,11 @@ def wrap_record_boundaries(engine, rec, seam: int = SEAM):
             method = getattr(real, name, None)
             if callable(method):
                 setattr(real, name, _guarded(method))
+        after = None
+        if msfs is not None and attr in REAL_COMMANDS:
+            after = _real_run(msfs, attr, real).after
         proxy = B.BoundaryProxy(real, attr, rec, queries=q, commands=c,
-                                props=p, quiet=_quiet)
+                                props=p, quiet=_quiet, after=after)
         swapped[id(real)] = proxy
         setattr(engine, attr, proxy)
     for attr, props in DEVICES.items():
@@ -1118,7 +1197,7 @@ def install_start_replay(cursor, out):
     H.patch(Engine, "_use_runway_cache", use_runway_cache)
 
 
-def install_simconnect_replay(cursor, out, header):
+def install_simconnect_replay(cursor, out, header, msfs=None):
     """With ``sim.enabled`` the engine's ticks build a real
     ``SimConnectSource`` and connect it (``attach_simulator``, engine.py:1277,
     from ``_watch_simulator``). Replay must never reach a simulator, so that
@@ -1126,7 +1205,8 @@ def install_simconnect_replay(cursor, out, header):
     from the recording and serves the recorded state frames."""
     E = sys.modules["wilcoatc.engine"]
     hdr = dict(header, source_kind="simconnect", sim_attached=False)
-    H.patch(E, "SimConnectSource", lambda *a, **k: FakeSource(cursor, out, hdr))
+    H.patch(E, "SimConnectSource",
+            lambda *a, **k: FakeSource(cursor, out, hdr, msfs))
 
 
 def install_fixes_replay(cursor):
@@ -1302,7 +1382,7 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
     H.mode = "record"
     _recording["started"] = True
     _recording["engine"] = engine
-    wrap_record_boundaries(engine, rec, seam=seam)
+    wrap_record_boundaries(engine, rec, seam=seam, msfs=H.msfs)
     _recording["stream"] = stream if stream is not out else None
     return rec
 
@@ -1354,7 +1434,7 @@ def record_run(out, run, **install_kw) -> int:
 
 
 def install_record(out, *, serialize=True, seed=None, clock_fns=None,
-                   header_extra=None, seam: int = SEAM):
+                   header_extra=None, seam: int = SEAM, msfs=None):
     """Patch everything for recording. The recorder itself is created when the
     first Engine finishes ``__init__`` (its header needs the config).
 
@@ -1364,6 +1444,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
 
     seed = seeding.force_seed(None, seed)
     seeding.seed_everything(seed)
+    H.msfs = msfs
     modules = _install_randomness(seed)
     install_observers()
     install_drivers()
@@ -1393,6 +1474,7 @@ def install_record(out, *, serialize=True, seed=None, clock_fns=None,
         undo_hash()
         modules()
         H.uninstall()
+        H.msfs = None
     return undo
 
 
@@ -1441,13 +1523,15 @@ def _install_randomness(base: int):
 class FakeSource:
     """StateSource + RadioWriter that serves the recorded state frames."""
 
-    def __init__(self, cursor, out, header):
+    def __init__(self, cursor, out, header, msfs=None):
         self._cur, self._out = cursor, out
         self._fields: dict = {}
         self._mono_start = header.get("mono_start", 0.0)
         self._kind = header.get("source_kind", "manual")
+        # Seam 3: the session the sim-side classes attach to is the mock's.
+        self._session = msfs.session if msfs is not None else object()
         if self._kind == "simconnect" and header.get("sim_attached"):
-            self._sim = object()        # attach_simulator_traffic keys on it
+            self._sim = self._session   # attach_simulator_traffic keys on it
 
     @property
     def connected(self) -> bool:
@@ -1458,7 +1542,7 @@ class FakeSource:
     def connect(self):
         ok = self._write("connect", (), {}, True)
         if ok and self._kind == "simconnect":
-            self._sim = object()        # a connected link has a handle
+            self._sim = self._session   # a connected link has a handle
         return ok
 
     def close(self):
@@ -1669,15 +1753,26 @@ def build_headless_engine(config, navdb, *, cursor=None, header=None,
     return engine
 
 
-def wrap_replay_boundaries(engine, cursor, out, seam: int = SEAM):
+def wrap_replay_boundaries(engine, cursor, out, seam: int = SEAM, msfs=None):
+    """``msfs`` (seam 3): the happy-path mock the real sim-side classes run
+    against. Without one, seam 3 members still run for real but nothing
+    answers them."""
     swapped: dict[int, Any] = {}
+    real_seam = int(seam) >= 3
     for attr, (queries, commands) in boundaries_for(seam).items():
         real = getattr(engine, attr, None)
         if real is None:
             continue
         q, c, p = _members(real, queries, commands)
+        run, real_commands = None, ()
+        if real_seam:
+            run = (_real_run(msfs, attr, real) if msfs is not None
+                   and attr in REAL_COMMANDS
+                   else B.RealRun(_inside_source, _quiet))
+            real_commands = REAL_COMMANDS.get(attr, ())
         stub = B.BoundaryStub(attr, cursor, out, queries=q, commands=c,
-                              props=p, target=real)
+                              props=p, target=real,
+                              real_commands=real_commands, run=run)
         swapped[id(real)] = stub
         setattr(engine, attr, stub)
     _fix_aliases(engine, swapped)
@@ -1699,6 +1794,18 @@ def decode_list(value):
     return list(value) if value else []
 
 
+def _recorded_session_label(recording) -> str:
+    """How the recorded ``attach`` command printed the simulator session (its
+    repr, address removed): replay's mock says the same, so that command
+    compares equal. Empty if the file has none."""
+    for item in recording.items:
+        if item.get("kind") == "cmd" and item.get("m") == "attach":
+            args = item.get("args") or []
+            if args and isinstance(args[0], dict) and "$repr" in args[0]:
+                return str(args[0]["$repr"])
+    return ""
+
+
 class Replayer:
     def __init__(self, recording: Recording, navdb_path):
         self.recording = recording
@@ -1710,6 +1817,15 @@ class Replayer:
         # Nothing is observed while the engine is constructed: the recorder
         # did not exist yet when the original was.
         H.rec, H.mode, H.cursor = None, "replay", cursor
+        seam = int(hdr.get("seam", 1))      # no field: seam 1 (HI-32)
+        self.msfs = None
+        if seam >= 3:
+            from .fakemsfs import FakeMSFS
+            self.msfs = FakeMSFS()
+            label = _recorded_session_label(self.recording)
+            if label:
+                self.msfs.label(label)
+        H.msfs = self.msfs
         cursor.rec_out = rec
         H.workers = []
         random.seed(hdr.get("seed", 0))
@@ -1720,7 +1836,7 @@ class Replayer:
         install_simbrief_replay(cursor)
         install_start_replay(cursor, rec)
         _replay_load_recording(cursor)
-        install_simconnect_replay(cursor, rec, hdr)
+        install_simconnect_replay(cursor, rec, hdr, self.msfs)
         H.patch(sys.modules["wilcoatc.engine"], "threading",
                 _ThreadingProxy(ReplayThread))
         from ..navdata.db import NavDB
@@ -1728,9 +1844,15 @@ class Replayer:
         engine = build_headless_engine(config, NavDB(self.navdb_path),
                                        cursor=cursor, header=hdr)
         engine.source = FakeSource(cursor, rec, hdr)
+        if seam >= 3:
+            # The discovery worker lists MSFS's ground vehicles on a private
+            # session and a real thread; replay has neither, and a thread
+            # race would decide when vehicles may be created. What it would
+            # have found (title_for, listed_gsx, discovering) is recorded.
+            engine.simvehicles.discover = False
         # A file with no ``seam`` is seam 1: strict old behaviour (HI-32).
-        wrap_replay_boundaries(engine, cursor, rec,
-                               seam=int(hdr.get("seam", 1)))
+        wrap_replay_boundaries(engine, cursor, rec, seam=seam,
+                               msfs=self.msfs)
         self.engine = engine
         H.rec = rec
 
@@ -1794,6 +1916,9 @@ class Replayer:
                     undo()
             H.uninstall()
             H.rec, H.mode, H.cursor = None, "", None
+            H.msfs = None
+            if getattr(self, "msfs", None) is not None:
+                self.msfs.release()
         return out
 
 
@@ -1830,6 +1955,15 @@ def replay_file(path, navdb=None) -> Recording:
         print("warning: the recording was made with user files that replay "
               "does not have, so decisions that read them can differ: "
               + ", ".join(sorted(extra)), file=sys.stderr)
+    if int(rec.header.get("seam", 1)) >= 3 and any(
+            i.get("kind") == "feed" and i.get("o") == "fsltl"
+            and i.get("m") == "load_installed" and i.get("result")
+            for i in rec.items):
+        print("warning: the recording was made with an FSLTL livery table. "
+              "Replay runs the traffic classes without it, so which model "
+              "each aeroplane is drawn with (title_of, level_of, swapping, "
+              "target_level) can differ from the recording.",
+              file=sys.stderr)
     dest = prepare_data_dir(src)
     return Replayer(rec, dest).run()
 
