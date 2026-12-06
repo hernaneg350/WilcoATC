@@ -359,3 +359,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Replay: DIVERGES at item 41961, 3 of 3 runs, same place: HI-37. No run reached the end, so the double-replay comparison could not be done. Runs are under `recordings/S0/runs/` (untracked).
 
 - HI-37 narrowed (2026-12-06): see the row. Not a background thread; the invented-traffic queue is the likely difference (empty in replay, non-empty live). Cause of that difference open. The first hypothesis (a background thread) was wrong and is corrected in the HI-37 row.
+
+- HI-37 cause found (2026-12-06): comparison of the recorded `simtraffic.sync` commands with the replay's, by index. 406 identical calls, then the same aircraft with a clock 16.2 s apart; the replay freezes the clock within a unit while the live tick ran seconds (blocking cabin speech on the tick thread). Pinning and the MSFS mock are not what differs first. Fix not made; needs the user's go (harness change, own commit). Details in the HI-37 row. The scratch scripts were in `$TMPDIR` and are not in the repo.
