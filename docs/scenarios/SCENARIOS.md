@@ -227,7 +227,7 @@ no network provider (VATSIM off), `weather.online: false` (the sim's weather dri
 SimBrief `load_on_start` off, `gsx.enabled: false` (A1 may turn it on, decided before the flight). Per scenario differences are listed under
 "Config": every scenario except A1 sets `flight.profile: general_aviation` and an explicit `flight.callsign` (the C172 registration; `N172SP` is
 a placeholder until the user confirms it); A1 sets `flight.profile: airliner`. The immersion switches are on only in G1 (first officer) and A1 (first officer and cabin). Language: English throughout (whether the controller speaks English at SAEZ/SABE is open, section 0). `flight.region` is left
-on auto: do not pin it. Do not use the panel's traffic buttons (spawn on runway, GSX vehicles toggle, debug triggers). The real clock,
+on auto: do not pin it. The real clock,
 not MSFS time, matters in these code facts: `svfr.is_night` (`svfr.py:93-100`, `datetime.now` at `:97`; it feeds W5's Special VFR) and
 the "land after" branch of `landing_or_withheld`, which is only taken by day at the field for the ICAO/UK/DE regions
 (`controller.py:2625-2626`). Note the real UTC time and whether it is day at Buenos Aires (UTC-3) for every recording.

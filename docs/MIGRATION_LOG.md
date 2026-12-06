@@ -344,3 +344,5 @@ files (`icao_callsigns.json`, `taxiway_words.csv`, `checklists/`) but cannot sup
 - Launch mode: `gui` (browser opens); "if it works it works". Command in guide section 5: `record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0b.yaml gui`. VERIFIED on the Mac only that the arguments parse (`--version` and `gui --help`); not run on Windows.
 - Open, user to decide: `weather.online`, `immersion`, `gsx` in S0b (suggestion: weather online and immersion on; AI, network and ADS-B off).
 - Docs: `RECORDING_GUIDE.md` (section 1 commit, step 6, section 5 command, S0b config block) and `SCENARIOS.md` (section 0 launch mode, Scenario 0 steps 6 and 10).
+
+- Docs (user request, 2026-12-06): removed prohibitions nobody would act on (traffic debug buttons, "never through an agent", "do not pin the region"); kept the ones with a reason a user could plausibly hit (panel ATIS and briefing buttons, HI-04; config changes after start-up). Settings wording now allows loading the flight plan.

@@ -14,11 +14,10 @@ verify something it says UNVERIFIED. If a step fails, stop and tell me the exact
 
 * Airports: SAEZ (Ezeiza) and SABE (Aeroparque), flight normally SAEZ -> SABE. Both have GND, TWR and a tunable ATIS (user-confirmed).
   Their nav data (frequencies, SIDs, STARs, ILS) is UNVERIFIED: run `python -m wilcoatc freq SAEZ` and `freq SABE` first. Also confirm the
-  controller speaks English, and SAEZ's runway numbers (believed 11/29 and 17/35). Leave `flight.region` on auto, do not pin it.
+  controller speaks English, and SAEZ's runway numbers (believed 11/29 and 17/35). Leave `flight.region` on auto.
 * Input: MIC (push to talk) in every scenario except W1 (typed, exact readback timing). The recording keeps the recognised text as an `stt`
   item, not the audio (`engine_hooks.py:1884` passes `audio=None`); replay uses the recorded transcript.
-* ADS-B off, VATSIM off, LLM off, in every scenario. Never use the panel's traffic buttons during a recording (spawn on runway, GSX vehicles
-  toggle, debug triggers): they are not recorded.
+* ADS-B off, VATSIM off, LLM off, in every scenario.
 * Routes: SimBrief from the panel AFTER start-up (recorded path `load_flight_plan`). A `.pln` and SimBrief `load_on_start` are now replay-safe too (HI-01, HI-15, harness commits after `b340362`), but keep to the panel button unless a scenario says otherwise.
 * W2 and W4 use a seed search (section 6a). G5 is deferred.
 * Aircraft: every scenario except A1 is the MSFS Cessna 172 (IFR-capable) with `flight.profile: general_aviation` and an explicit `flight.callsign`
@@ -75,8 +74,8 @@ Do these in order. The reasons are in the right column.
 | 2 | The runway cache no longer needs deleting: `Engine.start` is now a recorded unit and what the cache returns is recorded (HI-05). Instead check that you have no override files in the data root: `data\navdata\icao_callsigns.json`, `data\navdata\taxiway_words.csv`, anything under `checklists\`. The recording header lists any that exist (`user_files`) and replay warns about them; with none, nothing is lost. | These files override the ones that ship with the program and their content is not recorded (HI-10). |
 | 3 | Only for W2: do a short warm-up run (not recorded) at SAEZ with the simulator connected, so the simulator's frequencies are imported into `nav.sqlite` (`sim.frequencies_from_sim` default true, `config.py:1236`), then run `freq SAEZ` again and compute the callsign (section 6). | The first-call-missed rule hashes the station's frequency as the engine sees it |
 | 4 | Copy `nav.sqlite` to `recordings\<ID>\nav.sqlite` BEFORE starting. This is the pristine copy. | The session may rewrite it (`navdata/localdata.py` `replace_airport`, `docs/REPLAY_FORMAT.md:109-111`). The recording header stores the sha256 of the file at start-up (`engine_hooks.py:1322`); replay needs the same bytes. |
-| 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Do not touch Settings in the panel during the run, and do not press any traffic button (spawn on runway, GSX vehicles, debug triggers). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
-| 6 | Do NOT set the hash seed by hand in S0b: the launcher pins `PYTHONHASHSEED=0` itself by running a child process on Windows (`replay/cli.py:75`, `_reexec_if_needed`, HI-25), and S0b is the first test of that on Windows. The header must say `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Every other scenario: until S0b has shown the launcher works, set it first (PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`), which skips the child process. | Pins set ordering. If the launcher misbehaves in S0b, set the variable and record again; it is logged as a harness issue. |
+| 5 | Copy the scenario's config to `recordings\<ID>\<ID>.yaml` (section 4) and edit the airport/callsign only. Change nothing in the panel's Settings during the run (loading the flight plan is fine). | Config changes after start-up are NOT recorded (`web/server.py:1181-1196`, `cli.py:1666-1678`); the header snapshot is all replay has |
+| 6 | S0b: leave `PYTHONHASHSEED` unset; the launcher pins `PYTHONHASHSEED=0` itself by running a child process on Windows (`replay/cli.py:75`, `_reexec_if_needed`, HI-25), and S0b is the first test of that on Windows. The header must say `hash_unpinned: false` (`docs/REPLAY_FORMAT.md:173-174`). Every other scenario: until S0b has shown the launcher works, set it first (PowerShell `$env:PYTHONHASHSEED = "0"`; cmd `set PYTHONHASHSEED=0`), which skips the child process. | Pins set ordering. If the launcher misbehaves in S0b, set the variable and record again; it is logged as a harness issue. |
 | 7 | Launch with the command in section 5. | |
 | 8 | Fly and talk as the scenario says. Speak with push to talk (section 5.1); W1 is typed. Keep a note of the time (UTC), anything that went wrong, and the weather. Do not click the panel's ATIS or briefing buttons (HI-04). | |
 | 9 | Stop cleanly: console `/quit`; panel modes: Ctrl+C in the terminal. Wait for `recorded -> <file>` on stderr. If nobody can reach the keyboard: `python -m wilcoatc.replay stop <file>` from another terminal (it creates `<file>.stop`; the recorder closes the file), or close the console window (Windows: UNVERIFIED). `validate` prints `closed by: <how>`; a footer without it was not written by the recorder and is not a clean stop. | A clean stop writes the footer; a killed process leaves a truncated file (`validate` exits 2; `finalize` can close it into a new file, marked `closed_by: finalize`) |
@@ -185,7 +184,7 @@ VERIFIED on the Mac at `1b3b123`: `record -o F.wreplay.gz -- --version` prints `
 python -m wilcoatc.replay record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0b.yaml gui
 ```
 
-Launch it yourself in your terminal, never through an agent. Stop with ONE Ctrl+C and wait for `recorded -> <file>`.
+Launch it from your own terminal. Stop with ONE Ctrl+C and wait for `recorded -> <file>`.
 
 * `--config <file>` is a top-level option and MUST come before the sub-command (`cli.py:1724`).
 * Sub-commands after the `--` (`cli.py:1731-1779`): `console` (alias `run`; terminal, type your calls),
@@ -202,8 +201,8 @@ Launch it yourself in your terminal, never through an agent. Stop with ONE Ctrl+
 * The panel's SimBrief button calls `Engine.load_flight_plan` (now a recorded entry point; the fetch's answer, the plan or the error, is a
   recorded `feed simbrief/fetch`), so replay does not need the network (`engine.py:882-895`). A `.pln` route is replay-safe since HI-01
   (`SimFixes` answers are recorded as `feed simfixes/resolve`). Keep `simbrief.load_on_start: false` in the base config anyway.
-* Do NOT use these during a recording: Settings, `/flight`, `/state`, the panel's flight form, the traffic debug buttons,
-  the GSX vehicles toggle and "spawn on runway" (`engine.py:2178,2200,2213-2232`). They are not recorded, so replay cannot reproduce their effect.
+* Changes made while recording (Settings, `/flight`, `/state`, the panel's flight form, the traffic debug buttons, the GSX vehicles toggle,
+  "spawn on runway"; `engine.py:2178,2200,2213-2232`) are not recorded, so replay cannot reproduce their effect.
 
 ### 5.1 How to give a call
 
