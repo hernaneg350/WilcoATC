@@ -111,11 +111,10 @@ ptt: {mode: keyboard, key: space}   # push to talk on SPACE (user: in daily use,
 Per scenario (add to the base; `<...>` you fill in):
 
 ```yaml
-# S0b: the whole file is `docs/scenarios/configs/S0b.yaml` (loaded with `Config.load`, values read back).
-# S0b (Scenario 0 rehearsal; SAEZ, C172; traffic ON on purpose; load the plan from the panel after start-up)
-traffic: {enabled: true, seed: 12345}    # non-zero seed; no FSLTL fleet or livery packs
-flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}
-# open, user to decide: weather.online, immersion, gsx (base values stay off until then)
+# S0 and its S0b rehearsal: the whole file is `docs/scenarios/configs/S0.yaml`: the user's regular config with four edits (below). It keeps GSX, online weather and immersion on, as the user runs them.
+# The four edits (SAEZ, C172; traffic stays on; load the plan from the panel after start-up; no FSLTL fleet or livery packs):
+# traffic: {seed: 12345}      # was 0 (random each run)
+# flight: {callsign: LV-SKY, ifr: true, profile: general_aviation}      # were LVSKY, false, airliner
 
 # G1 (C172; also set up SimBrief from the panel button after the recorder starts; first officer on, no cabin crew, no pushback)
 immersion: {enabled: true, copilot: true, cabin: false, confirmations: true, interphone: true, radio_readbacks: false}
@@ -182,7 +181,7 @@ python -m wilcoatc.replay record -o recordings\G3\G3.wreplay.gz -- --config reco
 VERIFIED on the Mac at `1b3b123`: `record -o F.wreplay.gz -- --version` prints `WilcoATC 2.0.0`, and `gui --help` after `--config` parses. The Scenario 0 rehearsal (S0b) uses `gui` (the panel opens a browser; `--no-browser` is only for a machine with no browser):
 
 ```
-python -m wilcoatc.replay record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0b.yaml gui
+python -m wilcoatc.replay record -o recordings\S0\S0b.wreplay.gz -- --config recordings\S0\S0.yaml gui
 ```
 
 Launch it from your own terminal. Stop with ONE Ctrl+C and wait for `recorded -> <file>`.

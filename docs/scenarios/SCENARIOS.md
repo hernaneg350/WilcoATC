@@ -292,15 +292,14 @@ Steps (each one is a stop point):
    the field for the scenarios that depend on it (section 2.2).
 9. Transfer: how a finished recording, its config and its nav.sqlite copy get to the tech lead's machine.
 10. Rehearsal, S0b (guide section 3, steps 1 to 10; it combines steps 6, 7 and 10 and is not a scenario): a short real flight at SAEZ, C172, callsign LV-SKY,
-    record in `gui` mode on commit `1b3b123`. Config `S0b.yaml`: the base plus `traffic: {enabled: true, seed: 12345}` (user, 2026-12-06: traffic caught the
+    record in `gui` mode on commit `1b3b123`. Config `S0.yaml` (`docs/scenarios/configs/S0.yaml`): the user's regular config with four edits (`traffic.seed` 12345, `flight.callsign` LV-SKY, `flight.ifr` true, `flight.profile` general_aviation). Traffic stays on (user, 2026-12-06: it caught the
     last bugs; no FSLTL fleet or livery packs, as ruled), SimBrief loaded from the panel ("Load latest flight") after start-up, push to talk on SPACE. Do NOT
     set `PYTHONHASHSEED` by hand: the launcher pins it, and S0b is its first test on Windows. Ground 121.750, Tower 118.600, take off, stop with ONE Ctrl+C
     after the Departure handoff, wait for `recorded -> <file>`, `validate`. Then the tech lead checks the header (seam 3, `closed by: sigint`,
     `hash_unpinned: false`, nav.sqlite sha `89a3f155...`, callsign, traffic on), replays it twice and the outputs must be identical (V0.3). If the replay
     diverges from its own recording, that is a harness finding, logged in `docs/HARNESS_ISSUES.md`, before any scenario is flown. What S0b checks for the first
     time on a real run: HI-25 (launcher), HI-29 (clean stop on Windows), HI-30 (gzip), HI-31 (panel `weather_for`/`atis_for` recorded), HI-35 (seam 3 with traffic).
-    Open, user to decide: whether `weather.online`, `immersion` and `gsx` are on in S0b (tech lead's suggestion: weather online and immersion on; AI and
-    network stay off).
+    GSX, online weather and immersion are on, as in the user's regular config; AI, network and ADS-B are off.
 
 Done when: the throwaway recording validates, replays identically twice, and the launch mode, the push-to-talk setup and the transfer path are written
 in `SCENARIO_LOG.md`.
