@@ -1,6 +1,6 @@
 # R2 (scenario G1, IFR departure at SAEZ, C172): S0.yaml with these edits: gsx.enabled false, traffic.enabled false,
 # weather.online false, immersion.enabled false, flight.callsign LVSKY (user decision 2026-12-06), flight.cruise_altitude_ft 0 (the SimBrief plan sets it).
-commit: 746c88c
+commit: 9f6707a
 audio:
   input_device: null
   output_device: null

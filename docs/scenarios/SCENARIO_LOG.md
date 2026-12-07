@@ -31,4 +31,4 @@ One entry per scenario, written when it is closed. What is VERIFIED here was che
 * The fixes against a NEW recording made with them.
 * The tick id, the evidence items and the panel fix in a real run.
 
-**Next:** the scenarios at forkpoint B, one at a time, on commit `746c88c` (see `RECORDING_GUIDE.md` section 1). Parked, not built: `replay-observed-channels` (design note `docs/REPLAY_CHANNELS_DESIGN.md`).
+**Next:** the scenarios at forkpoint B, one at a time, on commit `9f6707a` (see `RECORDING_GUIDE.md` section 1). Parked, not built: `replay-observed-channels` (design note `docs/REPLAY_CHANNELS_DESIGN.md`).
