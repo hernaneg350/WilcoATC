@@ -1496,8 +1496,15 @@ def start_recording(engine, out, *, serialize=True, seed=None, mono=None,
                     wall=None, extra=None, seam: int = SEAM) -> Recorder:
     """Called once the engine exists. ``out`` is a path or a text stream."""
     seed = seeding.force_seed(None, seed)
-    stream = open_for_write(out) \
-        if isinstance(out, (str, os.PathLike)) else out
+    try:
+        stream = open_for_write(out) \
+            if isinstance(out, (str, os.PathLike)) else out
+    except OSError as exc:
+        # NOT left as an OSError: a missing folder is a FileNotFoundError, and
+        # ``wilcoatc gui`` answers a FileNotFoundError from ``Engine()`` with
+        # the first-run setup panel (nothing downloaded): no engine, and no
+        # word about the recording (HI-43).
+        raise RuntimeError(f"cannot write the recording {out}: {exc}") from None
     gz = isinstance(out, (str, os.PathLike)) and str(out).lower().endswith(".gz")
     kw = {}
     if mono:
@@ -2118,6 +2125,16 @@ def main(cmd, rest, *, serialize=True) -> int:
         app = [x for x in a.app if x != "--"]
         from .. import cli
         _recording.pop("started", None)
+        folder = os.path.dirname(os.path.abspath(a.out))
+        if not os.path.isdir(folder):
+            print(f"cannot record: the folder for {a.out} does not exist "
+                  f"({folder}). Create it, then run the same command again.",
+                  file=sys.stderr)
+            return 2
+        if not os.access(folder, os.W_OK):
+            print(f"cannot record: the folder {folder} is not writable.",
+                  file=sys.stderr)
+            return 2
         info = commitinfo.describe(commitinfo.config_argument(app))
         print(f"recording on commit {commitinfo.line(info)}", file=sys.stderr)
         if info["match"] is False:
