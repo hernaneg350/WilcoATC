@@ -1,4 +1,4 @@
-BEFORE RECORDER (AT POINT A, 28 NM FROM SABE)
+BEFORE RECORDER (AT POINT A, FDO 17.5 DME)
 Position ....................... 34.2977 S 58.8835 W
 Speed .......................... 110 KTS
 Altitude ....................... 6000 FT
@@ -8,94 +8,86 @@ Com1 Standby ................... 118.850 TOWER
 Nav1 ........................... ILS 13 FREQ
 Crs ............................ 124
 Brg1 ........................... OP NDB 260
+Nav2 / Brg2 .................... FDO VOR-DME 114.400
 Ptt ............................ SPACE, TEST ONCE
 Panel Atis / Briefing .......... DO NOT CLICK
 Wait ........................... 1 MIN AFTER TUNING 120.6
 NOTE: Read the ILS 13 frequency from the sim map; it is not in the nav data.
-NOTE: Brg1 OP NDB sits on the centreline, 4.3 NM from the field. Drop it if the aircraft has no ADF.
+NOTE: The waypoints, all on or beside the ILS 13 centreline: FDO VOR-DME (114.4) is 10.5 NM from the field and 0.7 NM off the line, OP NDB (260) is 4.3 NM out, P NDB (280) is 1.4 NM out. Distances to FDO along the line: 17.5 at point A, 7.5 at the approach clearance, 4.5 at the tower handoff, 0.9 abeam.
+NOTE: If your aircraft has no DME, use the GPS distance to FDO. Drop Brg1 or Brg2 if the aircraft cannot show them.
 
-RECORDER ON, 28 NM
-AEP App ........................ CHECK IN
+APPROACH CONTACT (RECORDER ON, FDO 17.5 DME)
+Aep App ........................ CHECK IN
 Expect ......................... RADAR CONTACT
-NOTE: (Request) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, with you, flight level zero six zero"
-NOTE: Then say nothing until asked.
-
-EVERY INSTRUCTION FROM APPROACH
-Altitude ....................... [ASSIGNED] FT/FL
-Heading ........................ [ASSIGNED] OR BRG1
-Speed .......................... 100 KTS OR MORE
-AEP App ........................ READ IT BACK
-NOTE: (Readback, altitude) "Descend and maintain [ALTITUDE], Lima Victor Sierra Kilo Yankee"
-NOTE: (Readback, heading) "Turn [left/right] heading [HEADING], Lima Victor Sierra Kilo Yankee"
-NOTE: (Readback, speed) "Speed [SPEED], Lima Victor Sierra Kilo Yankee"
-NOTE: Under 100 KT ground speed the unprompted descent never comes. 210/160 KT is for jets: read it back, fly what you can.
-
-35 NM OUT, EXPECT ILS RUNWAY 13
+Aep App ........................ RUNWAY AS GIVEN (EXPECT ILS 13)
 Nav1 Ident ..................... CONFIRM
 Crs ............................ 124
-Radios ......................... DO NOT TOUCH
-AEP App ........................ READ IT BACK
+Heading / Altitude / Speed ..... AS INSTRUCTED
+NOTE: (Request) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, with you, flight level zero six zero"
 NOTE: (Readback) "Expect ILS runway one three, Lima Victor Sierra Kilo Yankee"
+NOTE: Say nothing else until asked. Fly each heading, altitude and speed the controller gives, as given, and read each one back: "(Readback) Descend and maintain [ALTITUDE], Lima Victor Sierra Kilo Yankee", "(Readback) Turn [left/right] heading [HEADING], Lima Victor Sierra Kilo Yankee", "(Readback) Speed [SPEED], Lima Victor Sierra Kilo Yankee".
+NOTE: Keep 100 KT ground speed or more, or the unprompted descent never comes. Jet speeds (210/160 KT) may be given: read them back and fly what the C172 can.
 
-18 NM OUT, CLEARED ILS RUNWAY 13 APPROACH
-Heading ........................ [ASSIGNED], THEN CRS 124 AT LOC
-Altitude ....................... LAST ASSIGNED, THEN GS
+APPROACH SAYS CLEARED ILS (ABOUT FDO 7.5 DME)
+Aep App ........................ READ IT BACK
+Heading ........................ AS INSTRUCTED, THEN CRS 124 AT THE LOCALISER
+Altitude ....................... AS INSTRUCTED, THEN THE GLIDESLOPE
 Speed .......................... 90-100 KTS ON FINAL
-AEP App ........................ READ IT BACK
 NOTE: (Readback) "Cleared ILS runway one three approach, Lima Victor Sierra Kilo Yankee"
+NOTE: This is the approach clearance: permission to fly the ILS (intercept the localiser, descend on the glideslope). It is NOT the landing clearance; that comes later from the Tower.
 NOTE: The 90-100 KT final is an estimate for the C172; use your own.
 
-10-15 NM OUT, CONTACT TOWER 118.85
-AEP App ........................ READ IT BACK
-Com1 ........................... FLIP (TWR ACTIVE)
-AEP Twr ........................ CHECK IN
+APPROACH SAYS CONTACT TOWER (ABOUT FDO 4.5 DME)
+Aep App ........................ READ IT BACK
+Com1 ........................... FLIP (TOWER ACTIVE)
+Aep Twr ........................ CHECK IN
 Expect ......................... CLEARED TO LAND
-AEP Twr ........................ READ IT BACK
+Aep Twr ........................ READ IT BACK
 Knobs .......................... NO MORE TURNING
 NOTE: (Readback) "Contact tower one one eight decimal eight five, Lima Victor Sierra Kilo Yankee"
 NOTE: (Request) "Jorge Newbery Tower, Lima Victor Sierra Kilo Yankee, established ILS runway one three"
 NOTE: (Readback) "Runway one three, cleared to land, Lima Victor Sierra Kilo Yankee"
+NOTE: The landing clearance comes within 10 NM of the runway (abeam FDO or closer).
 
-500 FT AGL ON FINAL, GO-AROUND
-AEP Twr ........................ SAY IT BEFORE CLIMBING
-Heading ........................ CRS 124
+P NDB / 500 FT AGL ON FINAL, GO-AROUND
+Aep Twr ........................ SAY IT BEFORE CLIMBING
+Heading ........................ CRS 124 (RUNWAY HEADING)
 Expect ......................... RUNWAY HEADING, CLIMB TO [ALT]
-AEP Twr ........................ READ IT BACK
-Altitude ....................... [ASSIGNED] FT
+Aep Twr ........................ READ IT BACK
+Altitude ....................... AS INSTRUCTED
 NOTE: (Report) "Lima Victor Sierra Kilo Yankee, going around"
 NOTE: (Readback) "Runway heading, climb to [ALTITUDE], Lima Victor Sierra Kilo Yankee"
 NOTE: Say it as you add power. Climbing first makes the tower call it, and that is another scenario.
 NOTE: Expect about 2500 FT. WilcoATC ignores the plate's missed approach.
 
-700 FT AGL CLIMBING, CONTACT APPROACH 120.6
-AEP Twr ........................ READ IT BACK
-Com1 ........................... FLIP (APP ACTIVE)
+700 FT AGL CLIMBING, TOWER SAYS CONTACT APPROACH 120.6
+Aep Twr ........................ READ IT BACK
+Com1 ........................... FLIP (APPROACH ACTIVE)
 Com1 Standby ................... 118.850 TOWER
-AEP App ........................ SAY NOTHING UNTIL IT CALLS
+Aep App ........................ SAY NOTHING UNTIL IT CALLS
 NOTE: (Readback) "Contact approach one two zero decimal six, Lima Victor Sierra Kilo Yankee"
 NOTE: (Request, only if asked to check in) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, climbing [ALTITUDE]"
 
 SECOND VECTORS AND APPROACH
-Heading ........................ [ASSIGNED], THEN CRS 124 AT LOC
-Altitude ....................... [ASSIGNED] FT, THEN GS
-Speed .......................... 100 KTS, THEN 90-100 ON FINAL
-AEP App ........................ READ IT BACK
-NOTE: Read back each call as in the first approach.
+Heading / Altitude / Speed ..... AS INSTRUCTED
+Heading ........................ CRS 124 AT THE LOCALISER
+Altitude ....................... THEN THE GLIDESLOPE
+NOTE: Fly as instructed and read each call back, as in the first approach. When cleared ILS, read it back again.
 
-SECOND HANDOFF TO TOWER
-AEP App ........................ READ IT BACK
+SECOND HANDOFF TO TOWER (ABOUT FDO 4.5 DME)
+Aep App ........................ READ IT BACK
 Com1 ........................... FLIP
-AEP Twr ........................ CHECK IN
-AEP Twr ........................ READ IT BACK
+Aep Twr ........................ CHECK IN
+Aep Twr ........................ READ IT BACK
 NOTE: (Readback) "Contact tower one one eight decimal eight five, Lima Victor Sierra Kilo Yankee"
 NOTE: (Request) "Jorge Newbery Tower, Lima Victor Sierra Kilo Yankee, established ILS runway one three"
 NOTE: (Readback) "Runway one three, cleared to land, Lima Victor Sierra Kilo Yankee"
 
 ROLLOUT, TOWER HANDS YOU TO GROUND
-AEP Twr ........................ READ IT BACK
+Aep Twr ........................ READ IT BACK
 Com1 ........................... 121.900 GROUND
-AEP Gnd ........................ REQUEST TAXI
-AEP Gnd ........................ READ BACK HOLD SHORT
+Aep Gnd ........................ REQUEST TAXI
+Aep Gnd ........................ READ BACK HOLD SHORT
 NOTE: (Readback) "Contact ground one two one decimal nine, Lima Victor Sierra Kilo Yankee"
 NOTE: (Request) "Jorge Newbery Ground, Lima Victor Sierra Kilo Yankee, runway vacated, request taxi to parking"
 NOTE: (Readback) "Hold short of runway [RUNWAY], Lima Victor Sierra Kilo Yankee"
