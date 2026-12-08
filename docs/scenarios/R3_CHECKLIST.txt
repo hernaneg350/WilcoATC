@@ -2,17 +2,17 @@ BEFORE RECORDER (AT POINT A, FDO 17.5 DME)
 Position ....................... 34.2977 S 58.8835 W
 Speed .......................... 110 KTS
 Altitude ....................... 6000 FT
-Heading ........................ CRS 124
+Heading ........................ CRS [ILS 13 COURSE, ABOUT 133]
 Com1 Active .................... 120.600 APPROACH
 Com1 Standby ................... 118.850 TOWER
 Nav1 ........................... ILS 13 FREQ
-Crs ............................ 124
+Crs ............................ [ILS 13 COURSE, ABOUT 133]
 Brg1 ........................... OP NDB 260
 Nav2 / Brg2 .................... FDO VOR-DME 114.400
 Ptt ............................ SPACE, TEST ONCE
 Panel Atis / Briefing .......... DO NOT CLICK
 Wait ........................... 1 MIN AFTER TUNING 120.6
-NOTE: Read the ILS 13 frequency from the sim map; it is not in the nav data.
+NOTE: Read the ILS 13 frequency and its inbound course from the sim map; neither is in the nav data. The nav data's runway heading of 124 is TRUE; the course on your instruments is magnetic, about 133 here. Every [ILS 13 COURSE] below means that magnetic course. WilcoATC speaks magnetic headings.
 NOTE: The waypoints, all on or beside the ILS 13 centreline: FDO VOR-DME (114.4) is 10.5 NM from the field and 0.7 NM off the line, OP NDB (260) is 4.3 NM out, P NDB (280) is 1.4 NM out. Distances to FDO along the line: 17.5 at point A, 7.5 at the approach clearance, 4.5 at the tower handoff, 0.9 abeam.
 NOTE: If your aircraft has no DME, use the GPS distance to FDO. Drop Brg1 or Brg2 if the aircraft cannot show them.
 
@@ -21,7 +21,7 @@ Aep App ........................ CHECK IN
 Expect ......................... RADAR CONTACT
 Aep App ........................ RUNWAY AS GIVEN (EXPECT ILS 13)
 Nav1 Ident ..................... CONFIRM
-Crs ............................ 124
+Crs ............................ [ILS 13 COURSE, ABOUT 133]
 Heading / Altitude / Speed ..... AS INSTRUCTED
 NOTE: (Request) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, with you, flight level zero six zero"
 NOTE: (Readback) "Expect ILS runway one three, Lima Victor Sierra Kilo Yankee"
@@ -30,7 +30,7 @@ NOTE: Keep 100 KT ground speed or more, or the unprompted descent never comes. J
 
 APPROACH SAYS CLEARED ILS (ABOUT FDO 7.5 DME)
 Aep App ........................ READ IT BACK
-Heading ........................ AS INSTRUCTED, THEN CRS 124 AT THE LOCALISER
+Heading ........................ AS INSTRUCTED, THEN CRS [ILS 13 COURSE, ABOUT 133] AT THE LOCALISER
 Altitude ....................... AS INSTRUCTED, THEN THE GLIDESLOPE
 Speed .......................... 90-100 KTS ON FINAL
 NOTE: (Readback) "Cleared ILS runway one three approach, Lima Victor Sierra Kilo Yankee"
@@ -51,7 +51,7 @@ NOTE: The landing clearance comes within 10 NM of the runway (abeam FDO or close
 
 P NDB / 500 FT AGL ON FINAL, GO-AROUND
 Aep Twr ........................ SAY IT BEFORE CLIMBING
-Heading ........................ CRS 124 (RUNWAY HEADING)
+Heading ........................ CRS [ILS 13 COURSE, ABOUT 133] (RUNWAY HEADING)
 Expect ......................... RUNWAY HEADING, CLIMB TO [ALT]
 Aep Twr ........................ READ IT BACK
 Altitude ....................... AS INSTRUCTED
@@ -64,13 +64,14 @@ NOTE: Expect about 2500 FT. WilcoATC ignores the plate's missed approach.
 Aep Twr ........................ READ IT BACK
 Com1 ........................... FLIP (APPROACH ACTIVE)
 Com1 Standby ................... 118.850 TOWER
-Aep App ........................ SAY NOTHING UNTIL IT CALLS
+Aep App ........................ WAIT 30 SECONDS FOR ITS CALL
 NOTE: (Readback) "Contact approach one two zero decimal six, Lima Victor Sierra Kilo Yankee"
-NOTE: (Request, only if asked to check in) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, climbing [ALTITUDE]"
+NOTE: Approach already knows you from the first check-in, so it should call by itself with vectors. Say nothing for 30 seconds.
+NOTE: (Request, only if it stays silent for 30 seconds) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, climbing [ALTITUDE]"
 
 SECOND VECTORS AND APPROACH
 Heading / Altitude / Speed ..... AS INSTRUCTED
-Heading ........................ CRS 124 AT THE LOCALISER
+Heading ........................ CRS [ILS 13 COURSE, ABOUT 133] AT THE LOCALISER
 Altitude ....................... THEN THE GLIDESLOPE
 NOTE: Fly as instructed and read each call back, as in the first approach. When cleared ILS, read it back again.
 
