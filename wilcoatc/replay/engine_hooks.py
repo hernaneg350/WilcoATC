@@ -1984,6 +1984,25 @@ class Replayer:
         engine = build_headless_engine(config, NavDB(self.navdb_path),
                                        cursor=cursor, header=hdr)
         engine.source = FakeSource(cursor, rec, hdr)
+        # WHY (HI-44): when the simulator link drops (MSFS closed while the
+        # recorder runs) the engine builds a real ManualSource and reads state
+        # from it (engine.py _watch_simulator). The recorder wrapped that
+        # class, so those reads are state items in the recording; replay only
+        # served the first source, so the next item (a state) met a feed
+        # query and diverged (R3b, tick 3496). This is the smallest fix: the
+        # name the engine builds it with now returns a recorded-state source.
+        # LIMITS: (1) it patches the name for the rest of the run, so any
+        # ManualSource the engine builds later, for any reason, is served from
+        # the recording too; (2) update() on it does nothing, the recorded
+        # frames win; (3) writes after the swap (set_com, swap_com ...) are
+        # served from the recorded sim_write items, which the recorder wraps
+        # on ManualSource too: UNVERIFIED; (4) a reconnect after the loss
+        # (the engine retries on a timer) is untested; (5) the only proof is
+        # R3b, no unit test; (6) the ordering of that last tick is one the
+        # replay now follows, not one it knows to be right.
+        H.patch(sys.modules["wilcoatc.engine"], "ManualSource",
+                lambda *a, **k: FakeSource(cursor, rec,
+                                           dict(hdr, source_kind="manual")))
         if seam >= 3:
             # The discovery worker lists MSFS's ground vehicles on a private
             # session and a real thread; replay has neither, and a thread
