@@ -15,8 +15,8 @@ NOTE: (Readback) "Runway [RUNWAY], cleared for takeoff, make left closed traffic
 CLEARED FOR TAKEOFF
 Takeoff ........................ DONE
 Climb .......................... PATTERN ALTITUDE
-Turn ........................... LEFT 90 (CROSSWIND)
-Turn ........................... LEFT 90 (DOWNWIND)
+Turn ........................... LEFT 90
+Turn ........................... LEFT 90
 NOTE: Left-hand circuit throughout. Saying "left traffic" in the departure call makes the tower use it (the parser reads "left traffic"). If the tower still says right, stop and tell me.
 
 DOWNWIND, CIRCUIT 1
@@ -25,9 +25,9 @@ NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind runway [RUNWAY], touch
 NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
 
 BASE, CIRCUIT 1
-Turn ........................... LEFT 90 (BASE)
+Turn ........................... LEFT 90
 Base ........................... CLEARED
-Turn ........................... LEFT 90 (FINAL)
+Turn ........................... LEFT 90
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, base"
 NOTE: (Readback) "Cleared for the option, Lima Victor Sierra Kilo Yankee"
 
@@ -37,15 +37,15 @@ Takeoff ........................ DONE
 Climb .......................... PATTERN ALTITUDE
 
 DOWNWIND, CIRCUIT 2
-Turn ........................... LEFT 90 (CROSSWIND)
-Turn ........................... LEFT 90 (DOWNWIND)
+Turn ........................... LEFT 90
+Turn ........................... LEFT 90
 Downwind ....................... CLEARED
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind"
 NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
 
 BASE AND FINAL, CIRCUIT 2 (DO NOT REPORT BASE)
-Turn ........................... LEFT 90 (BASE)
-Turn ........................... LEFT 90 (FINAL)
+Turn ........................... LEFT 90
+Turn ........................... LEFT 90
 Tower call ..................... ANSWER IT
 NOTE: Say nothing on base. The tower should call by itself ("say position").
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, [POSITION, e.g. on final]"
