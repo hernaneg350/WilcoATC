@@ -737,12 +737,12 @@ Verify: `decision request asked descent answer expect lower|the descent now`; `d
 
 Goal: the C edges of 4.6 (arrivals ahead, circuit traffic, runway occupants, the traffic attribute), where behaviour moves when
 the traffic is passed as a snapshot (plan 4.6 C, "Replay scenarios with traffic ahead are needed to see it").
+
 LANDING CLEARANCE COVERAGE (decision 2026-12-08): W4 is the scenario that covers two of the three kinds of landing clearance; R3b, R6 and R1 cover the third.
 * Kind 3, runway occupied or traffic ahead: `landing_or_withheld` and the `decision landing_clearance` row (`said` land_after, anticipated or continue). The row is written by kinds 2 and 3, never by kind 1.
 * Kind 2, unprompted: `ArrivalWatch._tower` and `_runway_owed`. It fires only when Tower first answered "established" with `continue approach` (traffic ahead, or the runway occupied) and then clears you by itself once the runway is free, with no call from you. A normal arrival does not reach it, because Approach hands you off inside 10 nm and Tower answers a call from there with the clearance at once.
 * Kind 1, reply to a call (`_tower_check_in_on_final`, `_issue_landing` with a clear runway): not W4's job; R3b (first approach and after the go-around), R6 and R1.
 So the expected sequence in W4 is: you say `established`, Tower says `continue approach` (or a clearance with `number two`), then, without a further call from you, `cleared to land` (`decision landing_clearance said runway_now_clear`) or a go-around order. The unprompted `cleared to land` is the thing to find in the recording.
-
 
 Exercises: `_issue_landing` sequence `controller.py:3492-3499`; `landing_or_withheld` `:2582` (region branches: "land after" in
 UK/ICAO/DE by day `:2625`, an anticipated clearance for a departing-then-landing flight in the FAA branch `:2633`, else `continue approach`;
