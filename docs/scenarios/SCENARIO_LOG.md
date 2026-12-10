@@ -111,3 +111,52 @@ One entry per scenario, written when it is closed. What is VERIFIED here was che
 **Not verified:** the replay on the line the recording was made on (`ef0969b`); the dirty files; the long ticks on that run; the Windows cause of the missing facilities.
 
 **Closed:** the user closed R2 on 2026-12-07. R2 and R2b are both kept as goldens' inputs. Next: R1.
+
+
+## Scenario R3 (G2 plus an announced go-around: IFR arrival at SABE, C172). CLOSED 2026-12-08 (user): kept as a test scenario, with the gaps listed below
+
+**Decision.** The user decided to keep this recording as a good scenario to use as a test, as it is, with its gaps. A second flight (R3b) is not scheduled; whether to fly one is open. The coverage it does not give is assigned elsewhere (see "Not covered").
+
+**The recording** (received through the comms queue, message 12; kept UNTRACKED in `recordings/R3/` inside the project, with `nav.sqlite`, `runs/` and `REPLAYED_WITH.txt`; the sandbox cannot create `~/WilcoATC-recordings/R3`, so moving it beside `S0/` and `R2/` is one `mv` for the user)
+
+| File | sha256 | Items / ticks | What it is |
+|---|---|---|---|
+| `R3.wreplay.gz` | `8cf3f796…20e98b1` | 110,087 / 2,567 | Started in the air 18 nm from SABE (flown from Ezeiza, recorder started mid-flight), 4,809 ft, heading 139 magnetic, 112 kt. 22 `stt` items, 21 pilot rows, 29 `tx`. Ends parked after the inbound taxi |
+
+* VERIFIED on the Mac: `validate` ok (110,087 items, complete, `closed by: sigint`, seam 3); replayed TWICE with the S0 `nav.sqlite` (sha `89a3f155…7867b4d`, equal to the header's): byte-identical output (194 outbound items, `cmp`), no divergence.
+* Recorded on `29a8ae8` (the header says so and that the config asks for `9f6707a`). `git diff 9f6707a 29a8ae8 -- wilcoatc tests` is empty, so the harness is the same. The replay prints "recorded on commit an unknown commit (the recording predates HI-42)" although the header carries one: the same unreconciled line as R2.
+* Config: `configs/R3.yaml` (callsign `LVSKY`, `ifr` true, `departure` empty, `destination` SABE, cruise 6000, no plan, no SimBrief). The header's flight block equals it.
+
+**1. What was reproduced** (times in seconds on the recording clock)
+
+| Step | Evidence |
+|---|---|
+| Check-in, then vectors, expect ILS and the unprompted first descent | check-in 437.2 ("identified"); vector 470.6 (left heading 089); "expect the ILS runway tree one" 478.6; "descend to tree thousand" 507.4 |
+| Approach clearance and handoff to Tower, second approach | `decision approach_clearance` 1189.8 ("cleared ILS approach runway tree one, report established"); `decision handoff` 1199.3 (6.4 nm) |
+| An announced go-around on Tower | 972.8: `decision go_around seen false announced_on TWR`, altitude 3000 (`field+2500`), "go around, fly runway heading, climb to tree thousand"; readback accepted 1002.2 |
+| Handoff back to Approach, and the re-vectors | 1055.4 ("contact Approach one two zero decimal six"); vectors 1084.1 (179), 1138.3 (044), no new check-in needed |
+| Landing, rollout, Ground, inbound taxi | touched down about 1481 s; 1481.2 "you landed runway tree one without a landing clearance"; Ground 1592.7 (`taxi_route inbound true`, `source invented`) |
+
+**2. Not covered by R3** (the three targets of the gap list, and where they go)
+
+| Item | Why it was missed | Where it is covered now |
+|---|---|---|
+| Tower's landing clearance on the first approach as a clear-runway reply | ATC worked runway 31 and the pilot flew 13, so the approach clearance and the first handoff never fired; the clearance came from a "request final approach" call | R3b if flown; R6 and R1 (kind 1) |
+| A second Tower clearance after the go-around (`re_established`) | COM1 stayed on Approach (120.6) from 1180 s to the end, so Tower never ran for the second approach; the pilot landed without a clearance | R3b if flown |
+| The first approach clearance and the Approach handoff on the first approach | same runway mismatch | the second approach shows both |
+| The unprompted Tower clearance and the occupied-runway clearance (`decision landing_clearance` rows) | not reachable without traffic ahead | W4 (see its landing-clearance block) |
+
+**3. What was reproduced on top of the scenario** (all today's behaviour, kept by the golden)
+* The runway in use was 31, chosen at 99 s from a cached observation (wind 020/5) and kept; the pilot flew 13.
+* Three of the pilot's calls were heard as "Establish" and parsed as readbacks; "request clearance to land" parses as an IFR clearance and gets "you are airborne, say intentions"; "request go around" is `unknown`; a readback "one seventy nine" parses as heading 1 and is rejected.
+* The landing without a clearance was called by Approach, the station tuned.
+* The first minute had Ezeiza Tower speaking, since COM1 started on 118.6 and `departure` was empty.
+* The go-around came at about 160 ft AGL, not 500.
+* Every one of these is a learning in `SCENARIOS.md` section 9 (L1 to L22), with its evidence and status.
+
+**Not verified**
+* The pilot's account of the second handoff (said to be flipped; the recorded state shows COM1 never changed). Not reconciled.
+* Why the first vector came 33 s after the check-in.
+* Where the cached weather comes from and which weather wins at the start.
+* The cause of the Ezeiza Tower lines at the start (a guess in L20).
+* Anything about the unprompted and occupied-runway paths: code only.
