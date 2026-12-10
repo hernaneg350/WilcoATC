@@ -452,8 +452,7 @@ Steps:
    `<GND>, <CS>, runway vacated, request taxi to parking`. Expect the inbound taxi with stand and, where it
    crosses a runway, a hold-short to read back. Taxi to the stand. Stop when parked.
 
-Verify: `decision` rows in this order for the arrival: `descent`/`vectors`/`approach`, then a `landing_clearance`
-decision; `unprompted` rows with `why arrival` for descent, expect-approach and approach clearance, and
+Verify: `decision` rows in this order for the arrival: `descent`/`vectors`/`approach`, then a `cleared to land` transmission (`rk atc`, `instruction landing_clearance`; no `decision landing_clearance` row when it is a reply to your call; one is written for an unprompted clearance or an occupied runway); `unprompted` rows with `why arrival` for descent, expect-approach and approach clearance, and
 `why handoff` for the tower handoff; `pilot` rows showing `phase` descent -> approach -> landing -> landed ->
 taxi_in; `decision taxi_route inbound true`; the approach data decision (`approach`, believed or not)
 appears; no `hold` decision (no route). If the tower says `continue approach` and no `cleared to land`,
@@ -901,7 +900,7 @@ Steps:
 4. At about 500 ft AGL: `<CS>, going around`. Climb to the missed-approach altitude. Expect a go-around instruction with a climb and a readback (wording observed, not asserted).
 5. Hand back to approach (the tower hands you on) and fly the vectors again; expect approach clearance and the tower again; land.
 
-Verify: `decision go_around seen false announced_on TWR`; two `landing_clearance` decisions; `decision approach` appears at the first request with a source
+Verify: `decision go_around seen false announced_on TWR`; two `cleared to land` transmissions (see R3: the decision row is written only for an unprompted clearance or an occupied runway, not for a reply to a call); `decision approach` appears at the first request with a source
 that differs from the second one if data arrived in between; `pilot` row `phase`: landing -> approach after the go-around.
 
 ## 4a. Airliner scenario
