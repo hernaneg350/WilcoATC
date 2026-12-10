@@ -12,6 +12,9 @@ Nav2 / Brg2 .................... FDO VOR-DME 114.400
 Ptt ............................ SPACE, TEST ONCE
 Panel Atis / Briefing .......... DO NOT CLICK
 Wait ........................... 1 MIN AFTER TUNING 120.6
+Wind (the cache, not MSFS) ...... RENAME data/metar_cache.json (WINDOWS) OR EDIT SABE IN IT, SEE THE NOTE BELOW; WILCOATC CLOSED
+Panel (heard text) ............. READ IT AFTER EVERY CALL; SAY IT AGAIN IF WRONG
+NOTE: WILCOATC USES THE SIM'S WIND ONLY INSIDE 5 NM OF SABE AND BELOW 2500 FT AGL. Farther out the field's cached METAR decides the runway, and the choice is then kept. In data/metar_cache.json (in the program's data folder) set the SABE entry to {"fetched": 1796845905, "raw": "SABE 091800Z 13010KT 9999 SCT040 22/14 Q1012"} (keep the other stations), with weather.online false. EASIER: rename metar_cache.json so there is no cache at all (keep weather.online false): with no observation anywhere WilcoATC takes calm wind and picks runway 13 (the tie goes to the 13 end; checked on the nav database: calm gives 13, 130/20 gives 13, 020/5 gives 31). Deleting only the SABE entry is NOT enough: the nearest cached station (SAEZ, 31008KT) is used for SABE and gives 31. Check the first Approach call says runway one three. The MSFS wind can match it (from 130) but does not decide the runway.
 NOTE: Read the ILS 13 frequency and its inbound course from the sim map; neither is in the nav data. The nav data's runway heading of 124 is TRUE; the course on your instruments is magnetic, about 133 here. Every [ILS 13 COURSE] below means that magnetic course. WilcoATC speaks magnetic headings.
 NOTE: The waypoints, all on or beside the ILS 13 centreline: FDO VOR-DME (114.4) is 10.5 NM from the field and 0.7 NM off the line, OP NDB (260) is 4.3 NM out, P NDB (280) is 1.4 NM out. Distances to FDO along the line: 17.5 at point A, 7.5 at the approach clearance, 4.5 at the tower handoff, 0.9 abeam.
 NOTE: If your aircraft has no DME, use the GPS distance to FDO. Drop Brg1 or Brg2 if the aircraft cannot show them.
@@ -26,7 +29,7 @@ Heading / Altitude / Speed ..... AS INSTRUCTED
 NOTE: (Request) "Jorge Newbery Approach, Lima Victor Sierra Kilo Yankee, with you, flight level zero six zero"
 NOTE: (Readback) "Expect ILS runway one three, Lima Victor Sierra Kilo Yankee"
 NOTE: Say nothing else until asked. Fly each heading, altitude and speed the controller gives, as given, and read each one back: "(Readback) Descend and maintain [ALTITUDE], Lima Victor Sierra Kilo Yankee", "(Readback) Turn [left/right] heading [HEADING], Lima Victor Sierra Kilo Yankee", "(Readback) Speed [SPEED], Lima Victor Sierra Kilo Yankee".
-NOTE: Keep 100 KT ground speed or more, or the unprompted descent never comes. Jet speeds (210/160 KT) may be given: read them back and fly what the C172 can.
+NOTE: GATE: Approach's first vector call must say runway one three ("tree one" means ATC works 31: stop and restart the recording). Keep 100 KT ground speed or more, or the unprompted descent never comes. Jet speeds (210/160 KT) may be given: read them back and fly what the C172 can.
 
 APPROACH SAYS CLEARED ILS (ABOUT FDO 7.5 DME)
 Aep App ........................ READ IT BACK
@@ -47,6 +50,7 @@ Knobs .......................... NO MORE TURNING
 NOTE: (Readback) "Contact tower one one eight decimal eight five, Lima Victor Sierra Kilo Yankee"
 NOTE: (Request) "Jorge Newbery Tower, Lima Victor Sierra Kilo Yankee, established ILS runway one three"
 NOTE: (Readback) "Runway one three, cleared to land, Lima Victor Sierra Kilo Yankee"
+NOTE: GATE: COM1 active must read 118.850 and the panel must show Tower BEFORE you say established. Tower answers established with the landing clearance only inside 10 NM; farther out it says continue approach.
 NOTE: The landing clearance comes within 10 NM of the runway (abeam FDO or closer).
 
 P NDB / 500 FT AGL ON FINAL, GO-AROUND
