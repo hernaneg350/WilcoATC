@@ -19,14 +19,14 @@ Turn ........................... LEFT 90
 Turn ........................... LEFT 90
 NOTE: Left-hand circuit throughout. Saying "left traffic" in the departure call makes the tower use it (the parser reads "left traffic"). If the tower still says right, stop and tell me.
 
-DOWNWIND, CIRCUIT 1
-Downwind ....................... CLEARED
+CIRCUIT 1, FIRST CALL
+Report base .................... GIVEN
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind runway [RUNWAY], touch and go"
 NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
 
-BASE, CIRCUIT 1
+CIRCUIT 1, SECOND CALL
 Turn ........................... LEFT 90
-Base ........................... CLEARED
+Option ......................... CLEARED
 Turn ........................... LEFT 90
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, base"
 NOTE: (Readback) "Cleared for the option, Lima Victor Sierra Kilo Yankee"
@@ -36,14 +36,14 @@ Land ........................... DONE
 Takeoff ........................ DONE
 Climb .......................... PATTERN ALTITUDE
 
-DOWNWIND, CIRCUIT 2
+CIRCUIT 2, FIRST CALL
 Turn ........................... LEFT 90
 Turn ........................... LEFT 90
-Downwind ....................... CLEARED
+Report base .................... GIVEN
 NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind"
 NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
 
-BASE AND FINAL, CIRCUIT 2 (DO NOT REPORT BASE)
+CIRCUIT 2, NO SECOND CALL
 Turn ........................... LEFT 90
 Turn ........................... LEFT 90
 Tower call ..................... ANSWER IT
