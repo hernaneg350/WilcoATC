@@ -1,0 +1,95 @@
+ON THE RAMP, RECORDER ON, ENGINES RUNNING
+Com1 121.750 ................... TUNED
+Taxi ........................... CLEARED
+Taxi to ........................ RUNWAY AS GIVEN
+Hold short ..................... DONE
+NOTE: (Request) "Ministro Pistarini Ground, Lima Victor Sierra Kilo Yankee, at the ramp, request taxi, VFR, closed traffic"
+NOTE: (Readback) "Taxi to runway [RUNWAY], hold short of [RUNWAY 2] (only if given), Lima Victor Sierra Kilo Yankee"
+
+HOLDING SHORT
+Com1 118.600 ................... TUNED
+Departure ...................... CLEARED
+NOTE: (Request) "Ezeiza Tower, Lima Victor Sierra Kilo Yankee, holding short runway [RUNWAY], ready for departure, closed traffic"
+NOTE: (Readback) "Runway [RUNWAY], cleared for takeoff, make [LEFT/RIGHT] closed traffic, Lima Victor Sierra Kilo Yankee"
+
+CLEARED FOR TAKEOFF
+Takeoff ........................ DONE
+Climb .......................... PATTERN ALTITUDE
+Turn ........................... [LEFT/RIGHT] 90 (CROSSWIND)
+Turn ........................... [LEFT/RIGHT] 90 (DOWNWIND)
+
+DOWNWIND, CIRCUIT 1
+Downwind ....................... CLEARED
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind runway [RUNWAY], touch and go"
+NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
+
+BASE, CIRCUIT 1
+Turn ........................... [LEFT/RIGHT] 90 (BASE)
+Base ........................... CLEARED
+Turn ........................... [LEFT/RIGHT] 90 (FINAL)
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, base"
+NOTE: (Readback) "Cleared for the option, Lima Victor Sierra Kilo Yankee"
+
+TOUCH AND GO
+Land ........................... DONE
+Takeoff ........................ DONE
+Climb .......................... PATTERN ALTITUDE
+
+DOWNWIND, CIRCUIT 2
+Turn ........................... [LEFT/RIGHT] 90 (CROSSWIND)
+Turn ........................... [LEFT/RIGHT] 90 (DOWNWIND)
+Downwind ....................... CLEARED
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, downwind"
+NOTE: (Readback) "Report base, Lima Victor Sierra Kilo Yankee"
+
+BASE AND FINAL, CIRCUIT 2 (DO NOT REPORT BASE)
+Turn ........................... [LEFT/RIGHT] 90 (BASE)
+Turn ........................... [LEFT/RIGHT] 90 (FINAL)
+Tower call ..................... ANSWER IT
+NOTE: Say nothing on base. The tower should call by itself ("say position").
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, [POSITION, e.g. on final]"
+
+LEAVING THE FREQUENCY
+Climb .......................... 2,500 FT
+Leaving ........................ CLEARED
+Heading ........................ STRAIGHT OUT, 8-10 NM
+Turn ........................... 180
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, leaving the frequency"
+NOTE: (Readback) "Frequency change approved, Lima Victor Sierra Kilo Yankee"
+
+INBOUND, 5 NM FROM THE FIELD, LEVEL 2,500 FT
+Com1 118.600 ................... TUNED
+Inbound ........................ CLEARED
+Join ........................... AS INSTRUCTED
+NOTE: (Request) "Ezeiza Tower, Lima Victor Sierra Kilo Yankee, five miles [DIRECTION] at two thousand five hundred, inbound for landing"
+NOTE: (Readback) "[JOIN, e.g. straight in / base / downwind] runway [RUNWAY], report [LEG], Lima Victor Sierra Kilo Yankee"
+NOTE: Report each leg the tower asks for, as: "Lima Victor Sierra Kilo Yankee, [LEG]".
+
+CLEARED TO LAND, SHORT FINAL
+Cleared to land ................ READ IT BACK
+Below 500 ft AGL ............... CLIMB AWAY, SAY NOTHING (GO-AROUND)
+NOTE: (Readback) "Runway [RUNWAY], cleared to land, Lima Victor Sierra Kilo Yankee"
+
+AFTER THE GO-AROUND
+Circuit ........................ AS INSTRUCTED
+Landing ........................ CLEARED
+NOTE: Fly each instruction and report each leg the tower asks for.
+NOTE: (Readback) "Runway [RUNWAY], cleared to land, Lima Victor Sierra Kilo Yankee"
+
+LANDING
+Land ........................... DONE
+Runway ......................... VACATED
+Taxi to parking ................ CLEARED
+NOTE: (Request) "Lima Victor Sierra Kilo Yankee, runway vacated, request taxi to parking"
+NOTE: (Readback) "Contact ground one two one decimal seven five, Lima Victor Sierra Kilo Yankee"
+
+TO GROUND
+Com1 121.750 ................... TUNED
+Taxi to parking ................ CLEARED
+Taxi to ........................ PARKING
+NOTE: (Request) "Ministro Pistarini Ground, Lima Victor Sierra Kilo Yankee, request taxi to parking"
+NOTE: If the tower gives another frequency, use that one. If Ground already cleared you, skip the request. Read back what you are given.
+
+PARKED
+Recorder ....................... CTRL-C, CLEAN STOP
+File ........................... SEND IT
