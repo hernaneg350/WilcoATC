@@ -1321,3 +1321,140 @@ Notes from reading, not contradictions: `Phase.PUSHBACK` and `Phase.PARKED` are 
 `controller.py`, `engine.py`, `arrival.py`, `afis.py` shows none), only consumed (`crew.py:212,1068`, `checklist.py:741,754`, `engine.py:724,2577`);
 `Phase.LINED_UP` is only written by `afis.py:504,520`. The goldens will never show them and a new phase table that starts to emit them is a change.
 `ControllerBrain` has 151 methods and `FlightSession` 114 fields (both match the plan).
+
+
+## 9. Learnings on WilcoATC behaviour
+
+What the R3 recording (2026-12-08, `recordings/R3/R3.wreplay.gz`, sha256 `8cf3f796…`, recorded on `29a8ae8`) and the code around it showed about how WilcoATC behaves. One entry per behaviour: GIVEN is what must hold, WHEN is the change that triggers it, THEN is what happens. `Seen` is the recording time in seconds; `Code` is where it is decided (file:line at the working tree of 2026-12-08, in `wilcoatc/`); `Status` says what was checked. Status words: SEEN (in the recording), CODE (read in the code, not seen), UNVERIFIED (a guess). These describe today's behaviour, not what is right: the new brain is checked against them, and where they look wrong (the parser items L11, L12, L13 and L16) they are a decision, not a given.
+
+**L1. Nothing is said unprompted until you have called the station.**
+GIVEN a flight that has tuned Approach (120.6 at about 130 s) but has not spoken to it, airborne inside 40 nm of SABE.
+WHEN the pilot's first call to that station is answered.
+THEN the station is added to `session.contacted` and the arrival watch starts working it; until then it says nothing, and it is never removed (so a station called once stays "contacted" for the rest of the flight).
+Seen: R3, silence from 130 s to 437 s (only `picture` decisions); first reply 437.2 s. Code: `atc/arrival.py:254`, `atc/session.py:539-541,555-556`; no `contacted` removal anywhere (grep). Status: SEEN and CODE.
+
+**L2. The first call is answered "identified", then vectors start within about 30 s.**
+GIVEN `contacted` just set for Approach, ground speed 114 kt (above the 100 kt floor), 38 nm from SABE, no route loaded, 4,554 ft.
+WHEN the check-in is accepted (437.2 s).
+THEN "…Approach, identified." at once, then a vector (left heading 089, "vectoring for ILS approach runway tree one") at 470.6 s, "expect the ILS runway tree one approach" at 478.6 s, and, after the heading readback, "descend to tree thousand" at 507.4 s (`decision descent`, `floor_source intercept, field+2500`, `starts_nm 30`).
+Code: `atc/arrival.py:116` (`VECTOR_FROM_NM` 40), `:119` (`VECTOR_GAP_S` 30), `:465` `_first_descent`, `:487-488` (100 kt), `:682` `_radar_vectors`. Status: SEEN; the 33 s before the first vector is not explained (probably the 30 s gap, UNVERIFIED).
+
+**L3. Headings are geometry to the runway line, in true, spoken in magnetic. No navaid, no fix, no IAF.**
+GIVEN the runway end's true heading from the nav data (SABE 13: 124.0 true, `le_heading_degT`), an aircraft position, no route or STAR.
+WHEN a vector is computed.
+THEN the controller works out a true heading that joins, bases or intercepts (about 30°) the extended centreline of that runway, converts it with its own magnetic-variation model (-10.3° at SABE, so 124 true is about 134 magnetic) and speaks the magnetic heading. It never names a fix, a VOR or an IAF (no IAF concept exists in the code), and the localiser course in the sim is not read.
+Seen: R3 470.6 (heading 089), 1084.1 (179), 1138.3 (044), 1189.8 (344). Code: `atc/final.py:103-123`, `atc/vectors.py:122-144`, `atc/arrival.py:749,768,828,934-937`, `navdata/magvar.py`. Status: CODE and SEEN; the model against the simulator's variation is UNVERIFIED (a degree or two is possible).
+
+**L4. The runway in use comes from the wind, is kept, and may start from cached weather.**
+GIVEN `weather.online false`, a fresh session, runways 13 and 31 at SABE, a cached observation with wind about 020 at 5 kt.
+WHEN the first runway decision is taken (99.2 s, `decision approach`, `why nothing known`, `runway 31`).
+THEN runway 31 is chosen and kept: it changes only when the tailwind on it exceeds about 5 kt.
+Seen: R3 99.2 and the ATIS (letter T, `weather cached SABE`), 831.8 (`sim SABE (observed wind)`, letter U, at 4.4 nm and 2,412 ft AGL), 1500.7 (`sim surface wind`, letter V); all say 31; the sim's ambient wind at the aircraft was 269 at 2 kt. Code: `atc/controller.py:4588-4627` (`_wind_runway`, `runway_in_use`), `engine.py:1905-1956` (`weather_for`), `weather/metar.py:421-425,461-472` (`NEAR_FIELD_NM` 5, `NEAR_FIELD_AGL_FT` 2500, `SURFACE_WIND_AGL_FT` 500), `weather/metar.py:42,220-228,263-271` (the cache file `metar_cache.json`, `{station: {fetched, raw}}`, served as source `cache` however old when `weather.online` is false). Status: SEEN and CODE. The sim's wind is used for a field only inside 5 nm and below 2,500 ft AGL, so the wind set in MSFS cannot change the runway ATC picks at 18 nm (found when a 20 kt wind from 130 set in MSFS still gave runway 31, R3b attempt 2026-12-09, not recorded): to choose the runway, edit the field's entry in the cache. No SABE entry exists in `preferred_runways.csv`.
+
+**L5. The approach clearance and the handoff belong to the runway it picked, not the one you fly.**
+GIVEN ATC working runway 31 (cone on the 304° side) and the pilot on the opposite final, runway 13.
+WHEN the pilot flies the 13 final from 4.4 nm to the threshold.
+THEN no approach clearance and no Approach handoff are given; the Tower, if tuned, can only answer calls.
+Seen: R3 first approach, 810 s to 972 s (no `approach_clearance` decision until 1189.8). Code: `atc/arrival.py:1246-1302` (`_approach_clearance`), `atc/final.py` (`in_cone`, `CONE_DEG` 30). Status: SEEN (absence) and CODE.
+
+**L6. The arrival watch only works the station the radio is tuned to.**
+GIVEN a flight that has called both Approach and Tower (both in `contacted`).
+WHEN COM1 is on Approach (120.6) for the whole second approach, 1199 s to 1481 s.
+THEN only the Approach branch runs: no landing clearance, no "cleared to land", the calls meant for Tower are answered by Approach ("roger", "you are airborne, say intentions").
+Seen: R3 1273.0, 1406.1, 1432.5, 1449.0, 1473.0 (all `TX[APP]`); COM1 state unchanged from 1180 s to the end. Code: `engine.py:4795-4812` (`arrivals.look` called with the tuned station), `atc/arrival.py:277-283` (`field` for APP/DEP/CTR versus TWR). Status: SEEN and CODE.
+
+**L7. Approach hands the flight to Tower only when cleared and established, and about 6 nm out.**
+GIVEN an approach clearance given and the aircraft in the final's cone, 6.4 nm from the threshold.
+WHEN the aircraft is established.
+THEN "contact Jorge Newbery Tower one one eight decimal eight fife. Good day" with `decision handoff to tower why "cleared and established on the final"`.
+Seen: R3 1199.3 (second approach only). Code: `engine.py:5629` (`_radar_hands_on`), `:5736`. Status: SEEN; the function itself not read in full.
+
+**L8. A landing clearance comes in three kinds, and only two write the `decision landing_clearance` row.**
+GIVEN an IFR flight, airborne, on Tower.
+WHEN (a) the pilot calls and the runway is clear and within 10 nm: reply path, no row. (b) the pilot's call arrives beyond 10 nm or before `re_established`, or the runway is occupied: "continue approach" (a `tower` decision with `event continue` or `landing_clearance said continue`), then the arrival watch clears by itself later: unprompted path, a plain `decision landing_clearance` row (no `said`). (c) a runway occupied or a departing aircraft ahead: `landing_clearance` with `said` land_after, anticipated, continue or runway_now_clear.
+THEN the clearance text and the instruction `landing_clearance` are the same in all three; only the row differs.
+Seen: (a) R3 887.4 (cleared to land, no row). (b) and (c): not seen. Code: `atc/controller.py:2358-2364`, `:3425-3459` (`_tower_check_in_on_final`), `:3478-3486` (`_issue_landing`: over 10 nm or not re-established gives continue approach), `:2596-2650` (`landing_or_withheld`, occupied paths), `atc/arrival.py:1580-1602` (`_tower`, plain row then `clear_to_land`), `:1606-` (`_runway_owed`). Status: CODE for (b) and (c); the call that produced R3's clearance (a "readback" with `pattern_leg final`) was not traced to `_tower_check_in_on_final`.
+
+**L9. An IFR arrival that calls Tower beyond 10 nm is told to continue, then cleared on its own.**
+GIVEN an IFR flight, airborne, established with Tower, more than 10 nm from the airport (or just after a go-around, not yet descending 300 fpm in the cone).
+WHEN the pilot says "established" or checks in.
+THEN Tower says its "runway X, continue" line (no readback owed); once the aircraft is in the cone within 10 nm of the threshold and arriving, the watch clears it unprompted.
+Code: `atc/controller.py:2358-2364`, `:3425-3459`, `:3478-3486`, `atc/arrival.py:1580-1602`. Status: CODE only (planned for W4, or R3b if the early check-in is flown).
+
+**L10. After an occupied-runway "continue", the watch gives the clearance when the runway frees, or orders a go-around.**
+GIVEN a landing withheld, an occupant on the runway.
+WHEN the occupant clears, or the aircraft gets within `GO_AROUND_NM` of the threshold or below 200 ft above the field with the runway still occupied.
+THEN `cleared to land` (`landing_clearance said runway_now_clear`) in the first case, `order_go_around` in the second.
+Code: `atc/arrival.py:1606-1650`, `atc/controller.py:2660`. Status: CODE only (W4).
+
+**L11. "Establish" (without the -ed) is not "established".**
+GIVEN a call to Tower or Approach with the recogniser writing "Establish ILS runway one three".
+WHEN the parser classifies it.
+THEN it is a readback with a runway value (runway "01", "31" or "13" from the digits), not `report_established`, and the station answers "roger".
+Seen: R3 829.8 (readback runway `01`), 1273.0, 1406.1; parser run on the transcripts confirms. Code: `atc/intents.py:831-833` (needs "established"). Status: SEEN and run on the parser.
+
+**L12. "Request clearance to land" is an IFR clearance request.**
+GIVEN an aircraft in the air.
+WHEN the pilot says "request clearance to land".
+THEN the parser gives `request_clearance`, and the controller answers "you are airborne, say intentions".
+Seen: R3 864.0 (Tower), 1432.5 (Approach); the parser gives `request_landing` only for "request land" or "request landing". Code: `atc/controller.py:2426-2428`, `atc/phraseology.py:2163`. Status: SEEN.
+
+**L13. "Request go around" is not understood; "going around" is.**
+GIVEN an aircraft on short final cleared to land.
+WHEN the pilot says "request go around".
+THEN `unknown`, and the tower says "say again". "Going around" (or "go missed", "executing missed") is a go-around.
+Seen: R3 955.8, then 972.8. Code: `atc/intents.py:723`. Status: SEEN and run on the parser.
+
+**L14. An announced go-around on Tower is a runway-heading climb to field elevation plus about 2,500 ft, then back to Approach at about 700 ft.**
+GIVEN an IFR arrival cleared to land on Tower, 160 ft AGL, 0.1 nm from the threshold.
+WHEN the pilot says "going around".
+THEN `decision go_around seen false announced_on TWR runway 31 altitude 3000 source field+2500`; "go around, fly runway heading, climb to tree thousand"; `going_around` set, the landing clearance spent, the approach clearance and both Tower handoffs re-armed, the vector state reset; at about 700 ft AGL the Tower says "contact Approach one two zero decimal six".
+Seen: R3 972.8, 1002.2 (readback accepted), 1055.4 (handoff, 653 ft AGL at 1053 s). Code: `atc/controller.py:3714-3789`, `config.py:1409` (`go_around_vectors` default true), `engine.py:5392,5463-5466`. Status: SEEN.
+
+**L15. After the go-around Approach re-vectors you unprompted, within 30 s of the handoff.**
+GIVEN `going_around` true, the aircraft tuned to Approach, climbing away.
+WHEN the pilot reads back the handoff and the radio is on 120.6.
+THEN Approach gives vectors from where the aircraft is ("turn right heading one seven niner", then base 044, then "cleared ILS … report established" at 344): without any new check-in.
+Seen: R3 1084.1 (29 s after the handoff call, a second after the readback), 1138.3, 1189.8. Code: `atc/arrival.py:1287` (no clearance while `going_around` until re-vectored), `atc/controller.py:3761-3770`. Status: SEEN.
+
+**L16. The readback "one seventy nine" is heard as heading 1.**
+GIVEN a heading instruction "one seven niner".
+WHEN the pilot reads it back as "one seventy nine".
+THEN the parser takes heading 1 and the controller says "negative, fly heading one seven niner, read back".
+Seen: R3 1111.1 and 1111.6 (`values {'heading': 1, 'runway': '31'}`). Code: not traced. Status: SEEN (the parser line is UNVERIFIED).
+
+**L17. After a go-around the clearance waits for `re_established`.**
+GIVEN `going_around` true.
+WHEN the aircraft is back in the final's cone within 10 nm and descending faster than 300 fpm.
+THEN `re_established` clears the flag and the clearance can be given again; before then Tower answers a call with "continue approach".
+Code: `atc/controller.py:3832-3854`, `:3478-3486`. Status: CODE only (not exercised: the second approach never reached Tower).
+
+**L18. Landing without a clearance is called by whichever station is tuned.**
+GIVEN `cleared_landing` false, the aircraft airborne at the previous look.
+WHEN it touches down and ground speed passes 20 kt.
+THEN "you landed runway tree one without a landing clearance, an occurrence report will be filed", once per flight, from the tuned station (here Approach).
+Seen: R3 1481.2. Code: `atc/watch.py:152-165` (`ROLLING_KT` 20 at `:62`), `atc/phraseology.py:2214`. Status: SEEN.
+
+**L19. The inbound taxi route is invented when the simulator gives no layout.**
+GIVEN `layout` null (the simulator's facility data not available) and a Ground call from the runway.
+WHEN the pilot says "runway vacated, request taxi to parking".
+THEN `decision taxi_route inbound true source invented why "the simulator has not described this airport"`, "taxi to the ramp via Victor, Delta, Hotel".
+Seen: R3 1592.7. Status: SEEN (known: the layout is always null in recordings).
+
+**L20. With COM1 left on the departure Tower at the start, that Tower speaks.**
+GIVEN a recording that starts in the air near SAEZ with COM1 on Ezeiza Tower (118.6) and `flight.departure` empty.
+WHEN the session begins.
+THEN Ezeiza Tower says unprompted "contact Baires Control one tree fife decimal tree seven fife. So long" (11.0 s) and "read back the frequency" (57.6 s), and the SAEZ ATIS runs (15.8 s).
+Seen: R3. Status: SEEN; the cause is UNVERIFIED (probably the session anchoring to the field under the aircraft, `engine.py:1656-1680`).
+
+**L21. No speed instruction without traffic; jets' speeds otherwise.**
+GIVEN nobody ahead on the approach (traffic off).
+WHEN the arrival watch looks for speed control.
+THEN `decision speed event none why "nobody ahead on the approach"`, no instruction. With traffic ahead it gives 210 kt then 160 kt to any aircraft, a C172 included.
+Seen: R3 507.4 (none). Code: `atc/arrival.py:135-137,873-916`. Status: SEEN (none), CODE (with traffic, W4).
+
+**L22. Night, for the code, starts at the sun's centre 6° below the horizon (ICAO default).**
+GIVEN region ICAO, SABE at 34.56 S, 58.42 W, the real clock.
+WHEN the sun is below -6°.
+THEN `is_night` is true; the "land after" clearance is only given by day for the UK, ICAO and DE regions. On 2026-12-08 the sun was at +27.7° at 17:30 local and sets past -6° at about 20:25 local.
+Code: `atc/svfr.py:93-100`, `atc/controller.py:2625-2626`; computed with `atc/afis.py` `_sun_elevation`. Status: CODE and computed.
