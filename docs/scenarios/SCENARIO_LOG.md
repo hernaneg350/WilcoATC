@@ -31,6 +31,8 @@ One entry per scenario, written when it is closed. What is VERIFIED here was che
 * The fixes against a NEW recording made with them.
 * The tick id, the evidence items and the panel fix in a real run.
 
+**Update 2026-12-10:** the S0 recording no longer replays to the end: it diverges at seq 61890 (t=950.4 s) on the current harness and on a clean checkout of `746c88c`, where it ran to the end twice on 2026-12-06. Deterministic; cause unknown (`docs/HARNESS_ISSUES.md` HI-45). The decision above that S0 is closed stands; its replay claim is not reproducible today, so S0 is not used as a golden.
+
 **Next:** the scenarios at forkpoint B, one at a time, on commit `9f6707a` (see `RECORDING_GUIDE.md` section 1). Parked, not built: `replay-observed-channels` (design note `docs/REPLAY_CHANNELS_DESIGN.md`).
 
 ## Scenario R2 (G1: IFR departure at SAEZ, C172). CLOSED 2026-12-07 (user), with gaps listed below
